@@ -1,111 +1,71 @@
-# Code Review Criteria
+# Code review criteria
 
-This file defines the review criteria for all code reviews — automated (CI) and
-manual (local `/pr-review` command). All reviewers (human or AI) should apply
-these criteria consistently.
+Apply these criteria to the PR diff and the relevant surrounding code. Read
+`AGENTS.md` for the authoritative hard constraints; violations are blocking.
+For module changes, also read `docs/MODULES.md`. Compare behavior with the PR's
+stated requirements when available. Report a finding only when the change
+introduces or directly exposes an actionable issue; identify the affected code,
+trigger, and consequence.
 
-## Hard constraints
+## Checklist
 
-Read the "Hard Constraints" section in `AGENTS.md` at the repo root. Those
-constraints are the authoritative source — this file does not duplicate them.
-Flag any violation as a **blocking issue**.
+- **Correctness:** Check data shapes, edge cases, errors, concurrency, and
+  assumptions at API boundaries.
+- **Security:** Check input handling, authorization, injection, and exposure of
+  sensitive data or secrets.
+- **Project conventions:** Apply the hard constraints and relevant module
+  requirements, including storage, secrets, exports, documentation, and
+  `@openapi` annotations. OpenAPI validation checks the generated spec and
+  operation counts, but does not verify every handler individually.
+- **Performance:** Check for unbounded work, unnecessary requests or renders,
+  and resource leaks.
+- **Reuse:** For substantial new functionality, check existing shared APIs,
+  platform extension points, and components for the same capability. Flag
+  avoidable duplication when reuse fits the requirements and module boundaries.
+- **Maintainability:** Flag complexity, dead code, or misleading names when they
+  materially affect readability or behavior.
 
-You have full Edit and Write access to all files in the repo.
+## Integration test coverage
 
-## Review checklist
+Inspect changes under `modules/` and the PR's changes under `tests/integration/`.
+The documented triggers include:
 
-1. **Security** — OWASP top 10 vulnerabilities: injection (SQL, command, XSS),
-   broken auth, sensitive data exposure, insecure deserialization, etc. Pay
-   special attention to user input handling, API boundaries, and secrets.
+- Views or components combining data sources, implementing multi-step workflows,
+  or rendering complex interactive UI.
+- Server routes with non-trivial logic, aggregation, or stateful operations.
+- Server logic fetching or transforming external data, calculating domain
+  results, or orchestrating multi-step operations.
 
-2. **Correctness** — Bugs, logic errors, off-by-one errors, unhandled edge
-   cases, race conditions, null/undefined access, and incorrect assumptions
-   about data shape or API behavior.
+Exceptions are styling without logic changes, documentation-only changes,
+non-behavioral manifest metadata, and trivial refactoring without behavior
+changes. The existing policy also says to warn when *any* module file changes
+without a matching integration test in the diff; that wording is broader than
+the specific triggers above. Where the two readings differ, describe the missing
+coverage and the ambiguity rather than asserting a resolved policy.
 
-3. **Code quality** — Readability, maintainability, appropriate abstraction
-   level. Flag unnecessary complexity, dead code, or misleading names. Prefer
-   clarity over cleverness.
+For a non-exempt change missing a matching test, identify the affected module files and behavior,
+include **`Warning: Missing Integration Test Warning`**, and request appropriate
+Playwright coverage under `tests/integration/`. Consider sidebar navigation,
+view loading and rendering, API responses, and interactive workflows; give a
+minimal test example when useful. Test filenames need not match module slugs.
 
-4. **Project conventions** — Adherence to all conventions in `AGENTS.md`
-   (code style, module structure, import style, testing, etc.) and
-   `docs/MODULES.md` (module-specific requirements including secrets, export
-   hooks, and the PR checklist). If you haven't already, read both now.
+## CI verdict
 
-5. **Performance** — Unnecessary re-renders, N+1 queries, unbounded data
-   fetching, missing pagination, expensive operations in hot paths, memory
-   leaks (event listeners, timers not cleaned up).
+The Claude workflow expects structured output with `verdict` (`PASS` or `FAIL`)
+and `unfixed_blocking_issues` (objects with `category` and `description`). Judge
+the final PR state after any autofixes. Set `FAIL` and list every remaining
+blocking issue for security vulnerabilities, bugs causing runtime errors,
+breaking changes, and violations of `AGENTS.md` hard constraints. An issue
+remains blocking even when the reviewer cannot fix it. Use a descriptive
+category such as `security`, `bug`, `breaking-change`, or `hard-constraint`.
 
-6. **API documentation** — Every new or modified Express route handler must
-   have an `@openapi` JSDoc annotation. The CI `validate:openapi` step
-   enforces a minimum operation count; adding a route without its annotation
-   will cause the build to fail.
+Set `PASS` with an empty array only when none of those blocking issues remain.
+Minor suggestions, style nits, and issues fixed by autofix do not block. The
+integration-test warning above is not separately listed as a CI verdict
+criterion; report it without inventing a new blocking rule.
 
-## Integration Test Coverage Validation
+## Feedback
 
-As part of the pull request review, you must actively assess whether the developer has introduced module changes that mandate integration test verification.
-
-### 1. Integration Testing Triggers
-
-Evaluate the file diff paths. A pull request **requires an integration test** if changes are made to files within the `modules/` directory:
-
-- **Module Views:** Structural changes within `modules/*/views/` or `modules/*/components/` that combine multiple data sources, implement multi-step workflows, or render complex interactive UI (charts, tables with filtering/sorting, forms with validation).
-
-- **Module Server Routes:** Any new or modified route files within `modules/*/server/` (e.g., `modules/releases/server/planning/routes.js`, `modules/ai-impact/server/assessments/routes.js`) that implement non-trivial business logic, data aggregation, or stateful operations.
-
-- **Module Server Logic:** Changes to module-specific server files that fetch/transform data from external services (Jira Cloud API, GitHub GraphQL, GitLab GraphQL), implement domain calculations, or orchestrate multi-step operations.
-
-### 2. Validation & Enforcement Workflow
-
-1. **Locate matching tests:** Verify if the PR diff updates or supplements appropriate test modules under `tests/integration/<module>.spec.js` that cover integrated workflow journeys for the modified module.
-
-2. **Flag Non-Compliance:** If any files within `modules/` were changed but **no matching integration test** is detected in the diff:
-   - Generate a critical alert banner in the review output: **`Warning: Missing Integration Test Warning`**.
-   - Explicitly highlight which module files were modified without verification (e.g., *"You modified data fetching logic inside `modules/releases/server/planning/routes.js` without corresponding integration assertions"* or *"You added a new view in `modules/ai-impact/views/` without integration test coverage"*).
-   - Instruct the developer to add integration test in `tests/integration/<module>.spec.js` that verifies:
-     - Module is visible and clickable in sidebar
-     - Module views load correctly without errors
-     - Module content renders (buttons, inputs, tables, cards)
-     - API endpoints return expected data structure
-     - Interactive workflows complete successfully
-   - Provide a minimal Playwright test snippet when possible (e.g., basic navigation test, API response validation).
-
-3. **Exceptions:** Do not require integration tests for module changes that are:
-   - Pure UI/styling changes (CSS, Tailwind classes) with no logic modifications
-   - Documentation-only updates (comments, JSDoc, README)
-   - Simple configuration changes (module.json metadata updates with no behavioral impact)
-   - Trivial refactorings that don't change behavior (renaming variables, extracting constants)
-
-## Verdict rules
-
-When used in CI, the reviewer populates a structured JSON output with two fields:
-`verdict` (`"PASS"` or `"FAIL"`) and `unfixed_blocking_issues` (an array of
-objects with `category` and `description`). The verdict is based on the **final
-state of the PR** after any autofixes, not on whether you attempted a fix.
-
-Set `verdict` to `"FAIL"` if ANY of the following remain unfixed in the final
-PR state:
-- Security vulnerabilities
-- Bugs that will cause runtime errors
-- Breaking changes
-- Violations of any hard constraint defined in `AGENTS.md`
-
-List every unfixed blocking issue in `unfixed_blocking_issues` with a `category`
-(e.g. `"hard-constraint-7"`, `"security"`, `"bug"`, `"breaking-change"`) and a
-`description` of the issue.
-
-Set `verdict` to `"PASS"` with an empty `unfixed_blocking_issues` array only
-when none of the above remain. Minor suggestions, style nits, and issues you
-successfully fixed via autofix are fine to pass.
-
-Do not rationalize a PASS by claiming you were unable to fix an issue. If a
-blocking issue exists that you cannot fix (e.g. write-protected files), the
-verdict is still FAIL — the PR author must fix it themselves.
-
-## Review tone
-
-- Be concise. Focus on actionable feedback.
-- Don't nitpick style unless it impacts readability.
-- Only flag issues you're confident about. If something is ambiguous or
-  subjective, frame it as a suggestion, not a blocker.
-- Don't comment on files outside the scope of the PR unless they're directly
-  affected (e.g., a missing import).
+Be concise and actionable. Avoid style nitpicks that do not affect readability.
+Frame ambiguous or subjective concerns as suggestions, not blockers. Limit
+comments to the PR and directly affected code.
