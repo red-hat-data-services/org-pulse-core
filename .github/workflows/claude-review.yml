@@ -311,6 +311,7 @@ jobs:
         with:
           use_vertex: "true"
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          allow_fork_prs: "true"
           allowed_non_write_users: "*"
           track_progress: true
           display_report: "true"
