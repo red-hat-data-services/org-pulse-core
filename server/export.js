@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { Readable } = require('stream');
 const tar = require('tar');
 const { buildMapping } = require('../shared/server/anonymize');
 
@@ -90,14 +91,18 @@ async function handleExport(req, res, storageModule, exportRegistry) {
     res.setHeader('Content-Disposition', 'attachment; filename="org-pulse-test-data.tgz"');
     res.setHeader('Content-Encoding', 'identity');
 
-    await tar.create(
+    // tar v8+ returns a web ReadableStream; convert to a Node Readable so it
+    // can be piped to the HTTP response.
+    const tarStream = await tar.create(
       {
         gzip: true,
         cwd: tmpDir,
         portable: true,
       },
       ['data']
-    ).pipe(res);
+    );
+
+    Readable.fromWeb(tarStream).pipe(res);
 
     await new Promise((resolve, reject) => {
       res.on('finish', resolve);
