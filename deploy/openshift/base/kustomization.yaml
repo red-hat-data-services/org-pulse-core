@@ -35,8 +35,8 @@ configMapGenerator:
 
 images:
 - name: quay.io/org-pulse/org-pulse-chatbot
-  newTag: 077f35598c914f767be1321b1742c792a8da9b87
+  newTag: 1398a6fea42e0560779cf244a5927c3ca1c4a0e9
 - name: quay.io/org-pulse/org-pulse-core-backend
-  newTag: 077f35598c914f767be1321b1742c792a8da9b87
+  newTag: 1398a6fea42e0560779cf244a5927c3ca1c4a0e9
 - name: quay.io/org-pulse/org-pulse-core-frontend
-  newTag: 077f35598c914f767be1321b1742c792a8da9b87
+  newTag: 1398a6fea42e0560779cf244a5927c3ca1c4a0e9
