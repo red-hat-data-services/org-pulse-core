@@ -251,7 +251,7 @@ import { useGitlabStats } from '@shared/client/composables/useGitlabStats'
 import { useModules } from '../composables/useModules'
 import { useTheme } from '../composables/useTheme'
 import { useUsageTracker } from '@shared/client/composables/useUsageTracker'
-import { refreshMetrics, getLastRefreshed, apiRequest, getSiteConfig } from '@shared/client/services/api'
+import { refreshMetrics, getLastRefreshed, apiRequest, getApiBase, getSiteConfig } from '@shared/client/services/api'
 import { loadModuleManifests, loadModuleClient } from '../module-loader'
 import { loadPlatformAboutTabs, loadModuleViewExtensions } from '../platform-loader'
 import { resolveIcon } from '../utils/icon-map'
@@ -586,6 +586,7 @@ export default {
     window.addEventListener('popstate', this.onPopState)
     window.addEventListener('keydown', this.onKeyDown)
     await this.loadBuiltInManifestsFromApi()
+    this.applyFederationView()
     if (this.authUser) {
       await this.loadInitialData()
     }
@@ -639,7 +640,7 @@ export default {
     async fetchSearchIndex() {
       if (this.searchIndexItems.length > 0) return
       try {
-        const res = await fetch('/api/search-index')
+        const res = await fetch(`${getApiBase()}/search-index`)
         if (res.ok) {
           this.searchIndexItems = await res.json()
         }
@@ -687,7 +688,7 @@ export default {
       // Check tracking opt-out status before starting tracker
       this._trackingDisabled = import.meta.env.VITE_DEMO_MODE === 'true';
       if (!this._trackingDisabled) {
-        fetch('/api/health-metrics/tracking/status')
+        fetch(`${getApiBase()}/health-metrics/tracking/status`)
           .then(r => {
             if (!r.ok) throw new Error('Unable to check usage tracking preference')
             return r.json()
@@ -844,7 +845,7 @@ export default {
           if (this._lastTrackedPage !== page || Date.now() - (this._lastTrackTime || 0) > 2000) {
             this._lastTrackedPage = page;
             this._lastTrackTime = Date.now();
-            fetch('/api/health-metrics/track', {
+            fetch(`${getApiBase()}/health-metrics/track`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ page })
@@ -956,6 +957,21 @@ export default {
         this.routeParams = {}
         window.location.hash = `#/${this.activeModule}/${target}`
       }
+    },
+
+    applyFederationView() {
+      const url = new URL(window.location.href)
+      const view = url.searchParams.get('federation_view')
+      if (!view) return
+      const [moduleSlug, viewId] = view.split('::')
+      const allowedViews = new Set(['home', 'people', 'reports', 'org-dashboard', 'manager-dashboard'])
+      if (moduleSlug !== 'team-tracker' || !allowedViews.has(viewId)) {
+        console.warn(`[federation] Ignoring unsupported view "${view}"`)
+        return
+      }
+      url.searchParams.delete('federation_view')
+      url.hash = `/${moduleSlug}/${viewId}`
+      window.history.replaceState(null, '', url)
     },
 
     handleModuleSync() {

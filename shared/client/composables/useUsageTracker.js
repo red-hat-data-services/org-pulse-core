@@ -53,7 +53,7 @@ async function flush({ keepalive = false } = {}) {
       if (keepalive && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
         try {
           const queued = navigator.sendBeacon(
-            '/api/usage/events',
+            `${getApiBase()}/usage/events`,
             new Blob([body], { type: 'application/json' })
           )
           if (queued) return
@@ -62,7 +62,7 @@ async function flush({ keepalive = false } = {}) {
         }
       }
 
-      const res = await fetch('/api/usage/events', {
+      const res = await fetch(`${getApiBase()}/usage/events`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body,
@@ -148,3 +148,4 @@ function disable() {
 export function useUsageTracker() {
   return { trackView, trackInteraction, start, stop, flush, disable }
 }
+import { getApiBase } from '../services/api'

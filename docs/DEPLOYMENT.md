@@ -188,6 +188,9 @@ All configuration is via ConfigMap (`team-tracker-config`):
 | `JIRA_HOST` | `https://redhat.atlassian.net` | Jira Cloud instance URL |
 | `ADMIN_EMAILS` | *(empty)* | Comma-separated admin emails. When empty, first authenticated user is auto-added. |
 | `CRON_ADMIN_EMAIL` | *(empty)* | Admin email for CronJob API calls |
+| `ORGPULSE_FEDERATION_JWKS_URL` | *(empty)* | OrgPulse JWKS URL used to validate federation delegations |
+| `ORGPULSE_FEDERATION_AUDIENCE` | *(empty)* | Expected `aud` claim for OrgPulse federation delegations |
+| `ORGPULSE_FEDERATION_ISSUER` | `orgpulse` | Expected `iss` claim for OrgPulse federation delegations |
 
 ## Module Development
 
