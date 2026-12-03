@@ -7,12 +7,20 @@ describe('getApiBase', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs()
+    window.history.replaceState(null, '', '/')
   })
 
   it('defaults to /api when VITE_API_ENDPOINT is unset', async () => {
     vi.stubEnv('VITE_API_ENDPOINT', undefined)
     const { getApiBase } = await import('../services/api.js')
     expect(getApiBase()).toBe('/api')
+  })
+
+  it('uses the signed federation frame route for API requests', async () => {
+    vi.stubEnv('VITE_API_ENDPOINT', undefined)
+    window.history.replaceState(null, '', '/federation/f/85/frame-token/')
+    const { getApiBase } = await import('../services/api.js')
+    expect(getApiBase()).toBe('/federation/f/85/frame-token/api')
   })
 
   it('appends /api for bare origin URLs', async () => {

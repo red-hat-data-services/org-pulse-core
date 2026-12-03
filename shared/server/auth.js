@@ -176,6 +176,14 @@ function createAuthMiddleware(readFromStorage, writeToStorage, options = {}) {
   async function authMiddleware(req, res, next) {
     if (req.method === 'OPTIONS') return next()
 
+    if (req.federationIdentity) {
+      req.userEmail = String(req.federationIdentity.email || req.federationIdentity.sub).toLowerCase();
+      req.authMethod = 'federation';
+      req.isAdmin = await isAdmin(req.userEmail);
+      await resolveUserUid(req);
+      return next();
+    }
+
     // Check for Bearer token FIRST — the tt_ prefix distinguishes our tokens
     // from other Bearer schemes, which fall through to the proxy/local-dev path
     const authHeader = req.headers['authorization'];
@@ -296,6 +304,7 @@ let _emptySecretWarned = false;
 function proxySecretGuard(req, res, next, options = {}) {
   const { tokenValidator } = options;
   const expectedSecret = process.env.PROXY_AUTH_SECRET;
+  if (req.federationIdentity) return next();
   if (!expectedSecret) {
     if (process.env.PROXY_AUTH_SECRET === '' && !_emptySecretWarned) {
       _emptySecretWarned = true;

@@ -66,6 +66,7 @@ Used by: team-tracker
 | Env Var | Required | Description |
 |---------|----------|-------------|
 | `GITLAB_CEE_REDHAT_DOCS_TOKEN` | No | GitLab PAT for internal documentation instance |
+| `ORGPULSE_FEDERATION_SERVICE_TOKEN` | No | Shared bearer credential required with a valid OrgPulse delegation |
 
 Dynamic secrets: `GITLAB_*_TOKEN` — per-instance GitLab tokens configured via Settings UI.
 

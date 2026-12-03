@@ -68,6 +68,7 @@ async function startServer(options = {}) {
 
   const { readFromStorage, writeToStorage, getFileMtime } = storageModule;
   const { createAuthMiddleware, proxySecretGuard, blockDuringImpersonation } = require('../shared/server/auth');
+  const { createFederationAuthenticator } = require('./federation-auth');
   const { createRoleStore } = require('../shared/server/role-store');
   const { createRoleRegistry } = require('../shared/server/role-registry');
   const { createScopeRegistry } = require('../shared/server/scope-registry');
@@ -288,6 +289,7 @@ async function startServer(options = {}) {
   app.use(requestTracker.createMiddleware());
 
   // Proxy secret guard
+  app.use(createFederationAuthenticator());
   app.use(function(req, res, next) {
     proxySecretGuard(req, res, next, { tokenValidator: apiTokens });
   });
