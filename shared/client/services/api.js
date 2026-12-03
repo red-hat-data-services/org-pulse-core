@@ -17,12 +17,26 @@ export const SESSION_CACHE_PREFIX = 'app_cache:session:'
  * resolve to `/api/modules/...` on the backend.
  */
 let _cachedApiBase = null
+
+export function getFederationBasePath(pathname) {
+  const currentPath = pathname ?? (typeof window === 'undefined' ? '' : window.location.pathname)
+  const match = currentPath.match(/^(.*\/f\/\d+\/[^/]+)(?:\/|$)/)
+  return match ? match[1] : ''
+}
+
 export function getApiBase() {
   if (_cachedApiBase !== null) return _cachedApiBase
   const raw = import.meta.env.VITE_API_ENDPOINT
-  if (raw === undefined || raw === '') { _cachedApiBase = '/api'; return _cachedApiBase }
+  const federationBase = getFederationBasePath()
+  if (raw === undefined || raw === '') {
+    _cachedApiBase = federationBase ? `${federationBase}/api` : '/api'
+    return _cachedApiBase
+  }
   const s = String(raw).trim()
-  if (!s) { _cachedApiBase = '/api'; return _cachedApiBase }
+  if (!s) {
+    _cachedApiBase = federationBase ? `${federationBase}/api` : '/api'
+    return _cachedApiBase
+  }
   if (!/^https?:\/\//i.test(s)) {
     _cachedApiBase = s.replace(/\/$/, '') || '/api'
     return _cachedApiBase
@@ -36,7 +50,7 @@ export function getApiBase() {
       _cachedApiBase = s.replace(/\/$/, '')
     }
   } catch {
-    _cachedApiBase = '/api'
+    _cachedApiBase = federationBase ? `${federationBase}/api` : '/api'
   }
   return _cachedApiBase
 }

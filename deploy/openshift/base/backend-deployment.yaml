@@ -67,6 +67,12 @@ spec:
                   name: proxy-auth-secret
                   key: secret
                   optional: true
+            - name: ORGPULSE_FEDERATION_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: team-tracker-secrets
+                  key: ORGPULSE_FEDERATION_SERVICE_TOKEN
+                  optional: true
             - name: MONGODB_URI
               valueFrom:
                 secretKeyRef:

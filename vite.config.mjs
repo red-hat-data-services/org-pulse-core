@@ -22,6 +22,7 @@ export function createViteConfig(options = {}) {
 
   return defineConfig({
     root: projectRoot,
+    base: './',
     plugins: [
       vue(),
       navDiscovery()
