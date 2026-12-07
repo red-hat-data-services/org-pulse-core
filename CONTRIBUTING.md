@@ -125,6 +125,8 @@ Use descriptive branch names:
 PRs receive an automated Claude code review that can fix minor issues directly.
 The review criteria are defined in
 [`.github/instructions/review.instructions.md`](.github/instructions/review.instructions.md).
+For Fullsend review and merge-readiness guidance, see
+[`docs/MERGE-READINESS.md`](docs/MERGE-READINESS.md).
 
 ### Code style & conventions
 
