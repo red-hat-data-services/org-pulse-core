@@ -14,8 +14,8 @@ function createDelegation(privateKey, kid, claims) {
   return `${header}.${payload}.${signature}`
 }
 
-async function invoke(middleware, headers) {
-  const req = { headers }
+async function invoke(middleware, headers, method = 'GET') {
+  const req = { headers, method }
   let status = null
   let body = null
   const res = {
@@ -49,7 +49,7 @@ describe('OrgPulse federation authentication', () => {
   function middleware() {
     return createFederationAuthenticator({
       serviceToken: 'service-token',
-      jwksURL: 'https://orgpulse.example.test/federation/.well-known/jwks.json',
+      jwksUrl: 'https://orgpulse.example.test/federation/.well-known/jwks.json',
       audience: 'team-tracker',
       now: () => now,
       fetchImpl: async () => ({
@@ -88,5 +88,118 @@ describe('OrgPulse federation authentication', () => {
     expect(result.nextCalled).toBe(false)
     expect(result.status).toBe(401)
     expect(result.body.error).toBe('Invalid federation delegation')
+  })
+
+  it('accepts an audience array containing the configured audience', async () => {
+    const delegation = createDelegation(privateKey, 'test-key', {
+      ...claims,
+      aud: ['other-service', 'team-tracker']
+    })
+    const result = await invoke(middleware(), {
+      authorization: 'Bearer service-token',
+      'x-orgpulse-delegation': delegation
+    })
+    expect(result.nextCalled).toBe(true)
+  })
+
+  it('rejects a delegation when no audience is configured', async () => {
+    const federationMiddleware = createFederationAuthenticator({
+      serviceToken: 'service-token',
+      jwksUrl: 'https://orgpulse.example.test/federation/.well-known/jwks.json',
+      now: () => now,
+      fetchImpl: async () => ({ ok: true, json: async () => ({ keys: [] }) })
+    })
+    const result = await invoke(federationMiddleware, {
+      authorization: 'Bearer service-token',
+      'x-orgpulse-delegation': createDelegation(privateKey, 'test-key', { ...claims, aud: undefined })
+    })
+    expect(result.status).toBe(401)
+  })
+
+  it('rejects expired, wrong-issuer, and missing-view-scope delegations', async () => {
+    for (const invalidClaims of [
+      { ...claims, exp: Math.floor(now / 1000) },
+      { ...claims, iss: 'other-issuer' },
+      { ...claims, scope: ['roster:read'] }
+    ]) {
+      const result = await invoke(middleware(), {
+        authorization: 'Bearer service-token',
+        'x-orgpulse-delegation': createDelegation(privateKey, 'test-key', invalidClaims)
+      })
+      expect(result.nextCalled).toBe(false)
+      expect(result.status).toBe(401)
+    }
+  })
+
+  it('rejects a tampered delegation and one signed by an unknown key', async () => {
+    const validDelegation = createDelegation(privateKey, 'test-key', claims)
+    const [header, , signature] = validDelegation.split('.')
+    const tampered = `${header}.${encode({ ...claims, sub: 'attacker@example.test' })}.${signature}`
+    const { privateKey: otherPrivateKey } = crypto.generateKeyPairSync('ed25519')
+    const unknownKey = createDelegation(otherPrivateKey, 'test-key', claims)
+
+    for (const delegation of [tampered, unknownKey]) {
+      const result = await invoke(middleware(), {
+        authorization: 'Bearer service-token',
+        'x-orgpulse-delegation': delegation
+      })
+      expect(result.nextCalled).toBe(false)
+      expect(result.status).toBe(401)
+    }
+  })
+
+  it('passes requests without a delegation through to browser authentication', async () => {
+    const result = await invoke(middleware(), {})
+    expect(result.nextCalled).toBe(true)
+    expect(result.req.federationIdentity).toBeUndefined()
+  })
+
+  it('rejects unavailable JWKS keys', async () => {
+    const federationMiddleware = createFederationAuthenticator({
+      serviceToken: 'service-token',
+      jwksUrl: 'https://orgpulse.example.test/federation/.well-known/jwks.json',
+      audience: 'team-tracker',
+      now: () => now,
+      fetchImpl: async () => ({ ok: false, status: 503 })
+    })
+    const result = await invoke(federationMiddleware, {
+      authorization: 'Bearer service-token',
+      'x-orgpulse-delegation': createDelegation(privateKey, 'test-key', claims)
+    })
+    expect(result.status).toBe(401)
+  })
+
+  it('rejects a delegation whose signing key is absent from JWKS', async () => {
+    const federationMiddleware = createFederationAuthenticator({
+      serviceToken: 'service-token',
+      jwksUrl: 'https://orgpulse.example.test/federation/.well-known/jwks.json',
+      audience: 'team-tracker',
+      now: () => now,
+      fetchImpl: async () => ({ ok: true, json: async () => ({ keys: [] }) })
+    })
+    const result = await invoke(federationMiddleware, {
+      authorization: 'Bearer service-token',
+      'x-orgpulse-delegation': createDelegation(privateKey, 'test-key', claims)
+    })
+    expect(result.status).toBe(401)
+  })
+
+  it('rejects mutation requests after validating a delegation', async () => {
+    const federationMiddleware = middleware()
+    const result = await invoke(federationMiddleware, {
+      authorization: 'Bearer service-token',
+      'x-orgpulse-delegation': createDelegation(privateKey, 'test-key', claims)
+    })
+    expect(result.nextCalled).toBe(true)
+
+    const postResult = await invoke(
+      federationMiddleware,
+      {
+        authorization: 'Bearer service-token',
+        'x-orgpulse-delegation': createDelegation(privateKey, 'test-key', claims)
+      },
+      'POST'
+    )
+    expect(postResult.status).toBe(403)
   })
 })

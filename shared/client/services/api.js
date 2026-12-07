@@ -10,20 +10,26 @@ import { impersonatingUid } from '@shared/client/state/impersonation'
 /** Prefix for sessionStorage-only caches. */
 export const SESSION_CACHE_PREFIX = 'app_cache:session:'
 
+let _cachedApiBase = null
+
+/**
+ * Return the signed federation frame prefix for a federation gateway URL.
+ *
+ * @param {string} [pathname] Pathname to inspect; defaults to the browser pathname.
+ * @returns {string} The frame prefix, or an empty string outside federation.
+ */
+export function getFederationBasePath(pathname) {
+  const currentPath = pathname ?? (typeof window === 'undefined' ? '' : window.location.pathname)
+  const match = currentPath.match(/^(\/federation\/f\/\d+\/[^/]+)(?:\/|$)/)
+  return match ? match[1] : ''
+}
+
 /**
  * Base URL for REST calls. Relative paths default to `/api` (Vite proxy in dev).
  * Absolute URLs must point at the API root: if you set only the host (e.g.
  * `http://localhost:3001`), `/api` is appended so paths like `/modules/...`
  * resolve to `/api/modules/...` on the backend.
  */
-let _cachedApiBase = null
-
-export function getFederationBasePath(pathname) {
-  const currentPath = pathname ?? (typeof window === 'undefined' ? '' : window.location.pathname)
-  const match = currentPath.match(/^(.*\/f\/\d+\/[^/]+)(?:\/|$)/)
-  return match ? match[1] : ''
-}
-
 export function getApiBase() {
   if (_cachedApiBase !== null) return _cachedApiBase
   const raw = import.meta.env.VITE_API_ENDPOINT
@@ -38,7 +44,10 @@ export function getApiBase() {
     return _cachedApiBase
   }
   if (!/^https?:\/\//i.test(s)) {
-    _cachedApiBase = s.replace(/\/$/, '') || '/api'
+    const relativePath = s.replace(/\/$/, '') || '/api'
+    _cachedApiBase = federationBase
+      ? `${federationBase}${relativePath.startsWith('/') ? relativePath : `/${relativePath}`}`
+      : relativePath
     return _cachedApiBase
   }
   try {

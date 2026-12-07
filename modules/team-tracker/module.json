@@ -70,13 +70,7 @@
   "requires": [],
   "secrets": {
     "platform": ["jira", "github", "gitlab", "ipa", "google"],
-    "module": [
-      {
-        "key": "ORGPULSE_FEDERATION_SERVICE_TOKEN",
-        "description": "Shared bearer credential required with a valid OrgPulse federation delegation",
-        "required": false
-      }
-    ],
+    "module": [],
     "dynamic": {
       "pattern": "GITLAB_*_TOKEN",
       "description": "Per-instance GitLab tokens configured via Settings UI (gitlabInstances)"

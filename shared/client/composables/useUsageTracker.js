@@ -1,3 +1,5 @@
+import { getApiBase } from '../services/api'
+
 const FLUSH_INTERVAL_MS = 30_000
 const MAX_BATCH_SIZE = 50
 const MAX_BUFFER_SIZE = 500
@@ -148,4 +150,3 @@ function disable() {
 export function useUsageTracker() {
   return { trackView, trackInteraction, start, stop, flush, disable }
 }
-import { getApiBase } from '../services/api'

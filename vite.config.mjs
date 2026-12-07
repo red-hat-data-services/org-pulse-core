@@ -14,7 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
  * - @modules and @platform resolve from projectRoot (consumer)
  * - import.meta.glob absolute paths resolve from root (projectRoot)
  *
- * @param {{ root?: string, aliases?: Record<string, string> }} options
+ * @param {{ root?: string, aliases?: Record<string, string>, base?: string }} options
  */
 export function createViteConfig(options = {}) {
   const coreDir = __dirname
@@ -22,7 +22,7 @@ export function createViteConfig(options = {}) {
 
   return defineConfig({
     root: projectRoot,
-    base: './',
+    base: options.base ?? (process.env.VITE_FEDERATION_BUILD === 'true' ? './' : '/'),
     plugins: [
       vue(),
       navDiscovery()

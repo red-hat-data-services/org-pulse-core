@@ -23,7 +23,7 @@ COPY shared/client/ ./shared/client/
 # Copy all core modules
 COPY modules/ ./modules/
 
-RUN npm run build
+RUN VITE_FEDERATION_BUILD=true npm run build
 
 # Stage 2: Serve with Red Hat Hardened nginx (distroless)
 FROM registry.access.redhat.com/hi/nginx:latest

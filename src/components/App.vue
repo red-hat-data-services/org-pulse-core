@@ -963,10 +963,12 @@ export default {
       const url = new URL(window.location.href)
       const view = url.searchParams.get('federation_view')
       if (!view) return
-      const [moduleSlug, viewId] = view.split('::')
-      const allowedViews = new Set(['home', 'people', 'reports', 'org-dashboard', 'manager-dashboard'])
-      if (moduleSlug !== 'team-tracker' || !allowedViews.has(viewId)) {
+      const [moduleSlug, viewId, extra] = view.split('::')
+      const manifest = this.allBuiltInManifests.find(m => m.slug === moduleSlug)
+      const isKnownView = manifest?.client?.navItems?.some(item => item.id === viewId)
+      if (!moduleSlug || !viewId || extra !== undefined || !isKnownView) {
         console.warn(`[federation] Ignoring unsupported view "${view}"`)
+        this.showToast('The requested federated view is unavailable. Showing the default view instead.', 'error')
         return
       }
       url.searchParams.delete('federation_view')

@@ -12,4 +12,4 @@ FROM registry.access.redhat.com/hi/nginx:latest
 
 COPY deploy/nginx-default.conf /etc/nginx/conf.d/default.conf
 
-EXPOSE 8080
+EXPOSE 8080 8081

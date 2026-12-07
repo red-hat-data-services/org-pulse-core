@@ -77,7 +77,16 @@ oc patch secret team-tracker-secrets \
   -n team-tracker \
   --type merge \
   -p "{\"stringData\":{\"SMARTSHEET_API_TOKEN\":\"$(tr -d '\n' < ~/.your-smartsheet-token)\"}}"
+
+# Optional: OrgPulse federation credential (required only for embedded dashboards)
+oc patch secret team-tracker-secrets \
+  -n team-tracker \
+  --type merge \
+  -p "{\"stringData\":{\"ORGPULSE_FEDERATION_SERVICE_TOKEN\":\"$(openssl rand -base64 32)\"}}"
 ```
+
+For the federation JWKS URL, audience, and internal Service configuration, see
+[Federation](../docs/FEDERATION.md).
 
 ## 3. Build container images
 
@@ -98,7 +107,7 @@ cat > /tmp/frontend-amd64.Dockerfile <<'EOF'
 FROM registry.access.redhat.com/hi/nginx:latest
 COPY deploy/nginx-default.conf /etc/nginx/conf.d/default.conf
 COPY dist/ /usr/share/nginx/html
-EXPOSE 8080
+EXPOSE 8080 8081
 EOF
 
 # Build using a temp context (dist/ is in .dockerignore)
@@ -271,6 +280,7 @@ oc rollout restart deployment/backend -n team-tracker
 │  │ Sets X-Forwarded│  │ Serves SPA           │  │
 │  │ headers         │  │ Proxies /api→backend │  │
 │  └─────────────────┘  └──────────────────────┘  │
+│                          :8081 federation-only   │
 └─────────────────────────────────────────────────┘
                        │ /api
 ┌──────────────────────▼──────────────────────────┐
@@ -292,6 +302,11 @@ oc rollout restart deployment/backend -n team-tracker
 │  └──────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────┘
 ```
+
+The internal-only `team-tracker-federation` Service targets nginx port 8081
+for OrgPulse federation traffic. It bypasses the browser OAuth proxy but
+requires a service bearer and signed delegation; see
+[Federation](../docs/FEDERATION.md).
 
 ## CronJob
 

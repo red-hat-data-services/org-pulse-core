@@ -150,6 +150,22 @@ describe('authMiddleware with Bearer tokens', () => {
     await authMiddleware(req, res, () => { nextCalled = true })
     expect(nextCalled).toBe(true)
   })
+
+  it('records a federation user as the audit actor', async () => {
+    const req = createMockReq({
+      federationIdentity: {
+        sub: 'federated@example.test',
+        scope: ['dashboard:view']
+      }
+    })
+    const res = createMockRes()
+    let nextCalled = false
+    await authMiddleware(req, res, () => { nextCalled = true })
+    expect(nextCalled).toBe(true)
+    expect(req.authMethod).toBe('federation')
+    expect(req.federationScopes).toEqual(['dashboard:view'])
+    expect(req.auditActor).toBe('federated@example.test')
+  })
 })
 
 describe('requireScope', () => {
@@ -237,6 +253,22 @@ describe('requireScope', () => {
     let nextCalled = false
     requireScope('tokens:manage')(req, res, () => { nextCalled = true })
     expect(nextCalled).toBe(true)
+  })
+
+  it('allows dashboard:view delegations to access read scopes only', () => {
+    const req = createMockReq()
+    req.authMethod = 'federation'
+    req.federationScopes = ['dashboard:view']
+    const res = createMockRes()
+    let nextCalled = false
+    requireScope('roster:read')(req, res, () => { nextCalled = true })
+    expect(nextCalled).toBe(true)
+
+    nextCalled = false
+    requireScope('admin:manage')(req, res, () => { nextCalled = true })
+    expect(nextCalled).toBe(false)
+    expect(res.statusCode).toBe(403)
+    expect(res.body.requiredScope).toBe('admin:manage')
   })
 })
 

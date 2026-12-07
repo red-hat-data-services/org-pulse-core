@@ -15,7 +15,7 @@ function bearerMatches(header, expected) {
 
 function createFederationAuthenticator(options = {}) {
   const serviceToken = options.serviceToken ?? process.env.ORGPULSE_FEDERATION_SERVICE_TOKEN;
-  const jwksURL = options.jwksURL ?? process.env.ORGPULSE_FEDERATION_JWKS_URL;
+  const jwksUrl = options.jwksUrl ?? process.env.ORGPULSE_FEDERATION_JWKS_URL;
   const audience = options.audience ?? process.env.ORGPULSE_FEDERATION_AUDIENCE;
   const issuer = options.issuer ?? process.env.ORGPULSE_FEDERATION_ISSUER ?? 'orgpulse';
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -26,8 +26,8 @@ function createFederationAuthenticator(options = {}) {
 
   async function getKeys() {
     if (cachedKeys && now() < cacheExpiresAt) return cachedKeys;
-    if (!jwksURL) throw new Error('federation JWKS URL is not configured');
-    const response = await fetchImpl(jwksURL);
+    if (!jwksUrl) throw new Error('federation JWKS URL is not configured');
+    const response = await fetchImpl(jwksUrl);
     if (!response.ok) throw new Error(`federation JWKS returned ${response.status}`);
     const payload = await response.json();
     if (!Array.isArray(payload.keys)) throw new Error('federation JWKS is invalid');
@@ -42,7 +42,9 @@ function createFederationAuthenticator(options = {}) {
     const header = base64urlJSON(parts[0]);
     const claims = base64urlJSON(parts[1]);
     if (header.alg !== 'EdDSA' || !header.kid) throw new Error('unsupported federation delegation');
-    if (claims.iss !== issuer || claims.aud !== audience || !Array.isArray(claims.scope) || !claims.scope.includes('dashboard:view')) {
+    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (!audience || claims.iss !== issuer || !audiences.includes(audience) ||
+        !Array.isArray(claims.scope) || !claims.scope.includes('dashboard:view')) {
       throw new Error('federation delegation claims are invalid');
     }
     if (!Number.isFinite(claims.exp) || claims.exp * 1000 <= now()) throw new Error('federation delegation expired');
@@ -67,6 +69,10 @@ function createFederationAuthenticator(options = {}) {
     try {
       req.federationIdentity = await verifyDelegation(delegation);
       req.authMethod = 'federation';
+      req.federationScopes = req.federationIdentity.scope;
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        return res.status(403).json({ error: 'Federation delegations are read-only' });
+      }
       return next();
     } catch (err) {
       console.warn(`[federation] authentication failed: ${err.message}`);
