@@ -71,7 +71,7 @@ async function flush({ keepalive = false } = {}) {
         keepalive
       })
       if (!res.ok) {
-        if (res.status === 404) {
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
           disable()
           return
         }

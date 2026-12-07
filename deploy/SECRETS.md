@@ -66,9 +66,14 @@ Used by: team-tracker
 | Env Var | Required | Description |
 |---------|----------|-------------|
 | `GITLAB_CEE_REDHAT_DOCS_TOKEN` | No | GitLab PAT for internal documentation instance |
-| `ORGPULSE_FEDERATION_SERVICE_TOKEN` | No | Shared bearer credential required with a valid OrgPulse delegation |
 
 Dynamic secrets: `GITLAB_*_TOKEN` — per-instance GitLab tokens configured via Settings UI.
+
+## Deployment-Level Secrets
+
+| Env Var | Required | Description |
+|---------|----------|-------------|
+| `ORGPULSE_FEDERATION_SERVICE_TOKEN` | No | Backend service bearer credential required with a valid OrgPulse federation delegation. Required only when federation is enabled; see [Federation](../docs/FEDERATION.md). |
 
 ## OpenShift Deployment
 

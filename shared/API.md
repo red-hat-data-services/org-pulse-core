@@ -44,6 +44,7 @@ Core team owns `shared/` via CODEOWNERS. Changes require core team review.
 | Export | Description |
 |--------|-------------|
 | `apiRequest(url, options)` | Fetch wrapper with error handling |
+| `getApiBase()` | Returns the cached API base. Outside federation it defaults to `/api`; in a `/federation/f/<id>/<token>` frame it prefixes relative API bases with that frame path. Absolute `VITE_API_ENDPOINT` values are used unchanged. |
 | `getFederationBasePath(pathname?)` | Returns the signed `/federation/f/<id>/<token>` frame prefix for a federation gateway pathname, or `''` outside a federation frame. |
 | `getSiteConfig()` | Fetch site configuration (`{ titlePrefix, authEmailDomain }`) — no cache |
 | `saveSiteConfig(config)` | Save site configuration (admin only) |
@@ -109,6 +110,13 @@ universal slots — each module builds its own on top of this factory. See
 | `secret-registry` | `{ SecretRegistry }` — central registry for module secret declaration, resolution, validation, and diagnostics. Methods: `registerModuleSecrets(slug, declaration)`, `resolve()`, `getModuleSecrets(slug)`, `resolveSecret(envVarName)`, `registerValidator(key, fn)`, `validateAll()`, `validateKeys(keys)`, `getStatus()`, `getModuleStatus(slug)`. `validateKeys(keys)` runs only validators whose key is in the provided array. |
 | `smartsheet` | `{ discoverReleases, discoverReleasesWithFreezes, discoverReleasesPartial, isConfigured, SMARTSHEET_SHEET_ID, createSmartsheetClient }` — SmartSheet API for release discovery. `createSmartsheetClient({ apiToken, sheetId? })` returns `{ discoverReleases, discoverReleasesWithFreezes, discoverReleasesPartial, isConfigured, SMARTSHEET_SHEET_ID }` with per-instance cache. |
 | `backup` | `{ createBackup, listBackups, applyRetention, restoreBackup, createBackupClient }` — S3 backup utilities. `createBackupClient({ region?, bucket })` returns `{ createBackup, listBackups, applyRetention, restoreBackup }` with bound S3 client. |
+
+## Build Configuration
+
+`@org-pulse/core/vite` exports `createViteConfig(options?)`. Its `base` option
+defaults to `/`; pass `base: './'` for a federation build. Core's standalone
+frontend also recognizes `VITE_FEDERATION_BUILD=true` as the equivalent default
+when `options.base` is not supplied.
 
 ## Cross-Module Data Access
 

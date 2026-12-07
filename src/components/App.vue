@@ -968,7 +968,9 @@ export default {
       const isKnownView = manifest?.client?.navItems?.some(item => item.id === viewId)
       if (!moduleSlug || !viewId || extra !== undefined || !isKnownView) {
         console.warn(`[federation] Ignoring unsupported view "${view}"`)
-        this.showToast('The requested federated view is unavailable. Showing the default view instead.', 'error')
+        url.searchParams.delete('federation_view')
+        window.history.replaceState(null, '', url)
+        this.showToast('The requested view is unavailable. Choose a view from the navigation.', 'error')
         return
       }
       url.searchParams.delete('federation_view')

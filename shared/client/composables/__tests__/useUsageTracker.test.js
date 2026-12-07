@@ -118,8 +118,8 @@ describe('useUsageTracker', () => {
     expect(body.events).toHaveLength(1)
   })
 
-  it('disables tracking when the usage endpoint is missing', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: false, status: 404 }))
+  it.each([401, 403, 404])('disables tracking when the usage endpoint returns %i', async (status) => {
+    global.fetch = vi.fn(() => Promise.resolve({ ok: false, status }))
     tracker.start()
     tracker.trackView('ai-impact', 'autofix')
     await tracker.flush()

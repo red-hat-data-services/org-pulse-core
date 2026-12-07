@@ -12,7 +12,6 @@ server {
 
     # Proxy module content requests to backend (^~ beats regex locations)
     location ^~ /modules/ {
-        if ($http_x_orgpulse_delegation = "") { return 401; }
         proxy_pass http://backend:3001;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -68,6 +67,7 @@ server {
     }
 
     location ^~ /modules/ {
+        if ($http_x_orgpulse_delegation = "") { return 401; }
         proxy_pass http://backend:3001;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
