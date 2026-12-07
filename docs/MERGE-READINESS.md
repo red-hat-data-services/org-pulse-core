@@ -18,7 +18,9 @@ the repository ruleset.
   adds `ready-for-merge` and retains
   `requires-manual-review` so the manual decision remains distinguishable
   from an automatic Fullsend approval. A published Fullsend
-  `CHANGES_REQUESTED` or dismissed review cannot be bypassed this way.
+  `CHANGES_REQUESTED` review remains blocking until it is dismissed or
+  superseded by a later Fullsend approval; a later comment does not clear it.
+  A latest dismissed review also cannot supply manual-review evidence.
 - When Fullsend has not published a `COMMENTED` review tied to the current
   head, an owner may still approve after a Fullsend review summary. This is
   a **human override**: neither the label nor the comment proves Fullsend
@@ -52,7 +54,9 @@ the repository ruleset.
   this gate or `CODEOWNERS`, as with other owned paths.
 - When current evidence no longer supports readiness, the gate removes a
   stale `ready-for-merge` label after rechecking the PR. It does not remove
-  `requires-manual-review`. A PR head shared with another PR is blocked
+  `requires-manual-review`. A draft keeps its existing label for continuity;
+  the label may be stale after a push. The readiness status stays pending
+  until the PR is ready and the gate rechecks it. A PR head shared with another PR is blocked
   because commit statuses are attached to commits, not individual PRs.
 
 The gate's status comment explains the current decision and next steps.

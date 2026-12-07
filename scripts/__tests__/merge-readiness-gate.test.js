@@ -214,9 +214,41 @@ describe('Fullsend review evidence', () => {
     scenario.pullRequest.labels.push({ name: 'ready-for-merge' })
     expect(passes(scenario)).toBe(false)
   })
+
+  it('keeps an undismissed Fullsend change request blocking after a later comment', () => {
+    const reviews = [botReview('CHANGES_REQUESTED', OLD_HEAD, 1), botReview('COMMENTED', HEAD, 2)]
+    expect(passes(manualScenario({ reviews }))).toBe(false)
+
+    // GitHub changes the original review state on dismissal.
+    reviews[0].state = 'DISMISSED'
+    expect(passes(manualScenario({ reviews }))).toBe(true)
+  })
+
+  it('clears an older Fullsend change request when Fullsend later approves', () => {
+    const reviews = [botReview('CHANGES_REQUESTED', OLD_HEAD, 1), botReview('APPROVED', HEAD, 2)]
+    expect(passes(baseScenario({ reviews }))).toBe(true)
+    reviews.push(botReview('CHANGES_REQUESTED', HEAD, 3), botReview('COMMENTED', HEAD, 4))
+    expect(passes(manualScenario({ reviews }))).toBe(false)
+  })
+
+  it('does not let a spoofed Fullsend approval clear an active change request', () => {
+    const reviews = [
+      botReview('CHANGES_REQUESTED', OLD_HEAD, 1),
+      botReview('APPROVED', HEAD, 2, { ...REVIEW_BOT, id: 42 }),
+      botReview('COMMENTED', HEAD, 3)
+    ]
+    expect(passes(manualScenario({ reviews }))).toBe(false)
+  })
 })
 
 describe('manual review authorization', () => {
+  it('accepts trailing CODEOWNERS comments and keeps explicit unowned rules', () => {
+    const entries = parseCodeowners('/modules/alpha/ @alice # Alpha owner\n/deploy/ # Intentionally unowned\n')
+    expect(ownersForPath(entries, 'modules/alpha/page.vue')).toEqual(['@alice'])
+    expect(ownersForPath(entries, 'deploy/release.yaml')).toEqual([])
+    expect(() => parseCodeowners('/modules/alpha/ invalid-owner # no valid owner')).toThrow()
+  })
+
   it('anchors CODEOWNERS patterns containing a slash to the repository root', () => {
     const entries = parseCodeowners('modules/alpha/ @alice\nmodules/beta/file.js @bob\n')
     expect(ownersForPath(entries, 'modules/alpha/page.vue')).toEqual(['@alice'])
@@ -486,6 +518,7 @@ function fakeApi(scenario) {
     repository: 'red-hat-data-services/org-pulse-core',
     defaultBranch: 'main',
     calls,
+    mutatePullRequest: (change) => change(pullRequest),
     getPullRequest: async () => structuredClone(pullRequest),
     getPullRequestsForCommit: async () => [{ number: pullRequest.number, head: { sha: pullRequest.head.sha } }],
     getReviews: async () => structuredClone(scenario.reviews),
@@ -512,6 +545,31 @@ function fakeApi(scenario) {
 }
 
 describe('real PR gate boundary with a fake GitHub API', () => {
+  it('keeps the ready label through a draft round trip but rechecks a new head', async () => {
+    const api = fakeApi(baseScenario())
+    api.mutatePullRequest(pr => { pr.draft = true })
+    const draft = await runPullRequestGate(api, 17)
+    expect(draft.state).toBe('pending')
+    expect(api.calls.some(({ kind }) => kind === 'remove-label')).toBe(false)
+
+    api.calls.length = 0
+    api.mutatePullRequest(pr => { pr.draft = false })
+    const ready = await runPullRequestGate(api, 17)
+    expect(ready.state).toBe('success')
+    expect(api.calls.some(({ kind, state }) => kind === 'status' && state === 'success')).toBe(true)
+
+    api.calls.length = 0
+    api.mutatePullRequest(pr => {
+      pr.draft = true
+      pr.head.sha = 'd'.repeat(40)
+    })
+    expect((await runPullRequestGate(api, 17)).state).toBe('pending')
+    api.calls.length = 0
+    api.mutatePullRequest(pr => { pr.draft = false })
+    expect((await runPullRequestGate(api, 17)).state).toBe('failure')
+    expect(api.calls.some(({ kind, state }) => kind === 'status' && state === 'success')).toBe(false)
+  })
+
   it('adds the ready label only after a valid override and checks it again before success', async () => {
     const scenario = manualScenario()
     scenario.pullRequest.labels = [{ name: 'requires-manual-review' }]
@@ -547,8 +605,21 @@ describe('real PR gate boundary with a fake GitHub API', () => {
     const api = fakeApi(baseScenario())
     let calls = 0
     api.getReviews = async () => ++calls === 1 ? [botReview('APPROVED', OLD_HEAD)] : [botReview()]
-    await runPullRequestGate(api, 17)
+    const result = await runPullRequestGate(api, 17)
     expect(api.calls.some(({ kind }) => kind === 'remove-label')).toBe(false)
+    expect(result.state).toBe('success')
+    expect(api.calls.filter(({ kind }) => kind === 'status').at(-1).state).toBe('success')
+    expect(api.calls.find(({ kind }) => kind === 'comment').body).toContain('— ready')
+  })
+
+  it('does not publish success if eligibility disappears during the recovery confirmation', async () => {
+    const api = fakeApi(baseScenario())
+    let calls = 0
+    api.getReviews = async () => ++calls === 2 ? [botReview()] : [botReview('APPROVED', OLD_HEAD)]
+    const result = await runPullRequestGate(api, 17)
+    expect(result.state).toBe('failure')
+    expect(api.calls.some(({ kind, state }) => kind === 'status' && state === 'success')).toBe(false)
+    expect(api.calls.find(({ kind }) => kind === 'comment').body).toContain('— not ready')
   })
 
   it('cannot publish success for a head that moves between evaluation and publication', async () => {
@@ -677,6 +748,26 @@ describe('merge queue chains', () => {
       if (++reads > 1) snapshot[0].position = 5
       return snapshot
     }
+    await expect(runMergeGroupGate(api, target)).rejects.toThrow()
+    expect(api.calls.some(({ kind, state }) => kind === 'status' && state === 'success')).toBe(false)
+  })
+
+  it('rejects queue changes during the final PR evaluation pass', async () => {
+    const { api, entries } = queueApi()
+    let reads = 0
+    api.getQueueEntries = async () => {
+      const snapshot = structuredClone(entries)
+      if (++reads >= 3) snapshot[0].position = 5
+      return snapshot
+    }
+    await expect(runMergeGroupGate(api, target)).rejects.toThrow()
+    expect(api.calls.some(({ kind, state }) => kind === 'status' && state === 'success')).toBe(false)
+  })
+
+  it('rejects trusted-base changes during the final PR evaluation pass', async () => {
+    const { api } = queueApi()
+    let reads = 0
+    api.getMainSha = async () => ++reads >= 3 ? 'f'.repeat(40) : BASE
     await expect(runMergeGroupGate(api, target)).rejects.toThrow()
     expect(api.calls.some(({ kind, state }) => kind === 'status' && state === 'success')).toBe(false)
   })

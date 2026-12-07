@@ -15,7 +15,6 @@ on:
     types: [checks_requested]
 
 permissions:
-  actions: read
   contents: read
   pull-requests: read
 
@@ -44,7 +43,6 @@ jobs:
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           permission-statuses: write
           permission-pull-requests: read
-          permission-contents: read
 
       - name: Resolve pull request
         id: resolve

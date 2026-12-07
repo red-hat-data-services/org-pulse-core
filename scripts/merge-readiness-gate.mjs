@@ -62,7 +62,9 @@ export function parseCodeowners(contents) {
   for (const raw of contents.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
-    const [pattern, ...owners] = line.split(/\s+/);
+    const tokens = line.split(/\s+/);
+    const commentIndex = tokens.findIndex(token => token.startsWith('#'));
+    const [pattern, ...owners] = commentIndex < 0 ? tokens : tokens.slice(0, commentIndex);
     if (!pattern || pattern.startsWith('!') || pattern.includes('[') || pattern.includes(']') || pattern.includes('\\')) {
       throw new Error(`Unsupported CODEOWNERS pattern: ${pattern}`);
     }
@@ -190,11 +192,26 @@ export function changedPathNames(files) {
   return [...result];
 }
 
-function latestFullsendReview(reviews) {
+function trustedFullsendReviews(reviews) {
   const valid = reviews.filter(review => review.user?.login === FULLSEND_BOT &&
     review.user?.type === 'Bot' && Number(review.user?.id) === FULLSEND_BOT_ID && time(review.submitted_at));
   valid.sort((a, b) => time(a.submitted_at) - time(b.submitted_at) || Number(a.id || 0) - Number(b.id || 0));
-  return valid.at(-1);
+  return valid;
+}
+
+function latestFullsendReview(reviews) {
+  return trustedFullsendReviews(reviews).at(-1);
+}
+
+// A later comment does not resolve a change request. GitHub marks a
+// dismissed review DISMISSED; only a later approval supersedes an active one.
+function hasOutstandingFullsendChangeRequest(reviews) {
+  let blocked = false;
+  for (const review of trustedFullsendReviews(reviews)) {
+    if (review.state === 'CHANGES_REQUESTED') blocked = true;
+    if (review.state === 'APPROVED') blocked = false;
+  }
+  return blocked;
 }
 
 function latestFullsendComment(comments) {
@@ -243,7 +260,7 @@ export function evaluateReadiness({ pullRequest, reviews = [], comments = [], ti
   const commentAfterReview = botComment && (!botReview ||
     ((time(botComment.created_at) >= time(botReview.submitted_at) || time(botComment.updated_at) >= time(botReview.submitted_at)) &&
       !isApprovedSummary(botComment, botReview)));
-  if (botReview && ['CHANGES_REQUESTED', 'DISMISSED'].includes(botReview.state)) {
+  if (hasOutstandingFullsendChangeRequest(reviews) || botReview?.state === 'DISMISSED') {
     return result('failure', 'Fullsend review is blocked or dismissed');
   }
   if (botReview?.state === 'APPROVED' && botReview.commit_id === headSha && !labels.has(MANUAL) && !commentAfterReview) {
@@ -509,7 +526,7 @@ export async function evaluatePullRequest(api, prNumber, { expectedHeadSha, code
   const sharedHeads = associated.filter(item => Number(item.number) !== Number(prNumber) && item.head?.sha === headSha).map(item => item.number);
   const latest = latestFullsendReview(reviews);
   const labels = new Set((pullRequest.labels || []).map(label => typeof label === 'string' ? label : label.name));
-  const manual = labels.has(MANUAL) && !['CHANGES_REQUESTED', 'DISMISSED'].includes(latest?.state);
+  const manual = labels.has(MANUAL) && latest?.state !== 'DISMISSED' && !hasOutstandingFullsendChangeRequest(reviews);
   const comments = liveComments;
   let timeline = [];
   let changedFiles = [];
@@ -585,15 +602,34 @@ export async function runPullRequestGate(api, prNumber, { expectedHeadSha } = {}
     snapshot = await evaluatePullRequest(api, prNumber, { expectedHeadSha: headSha });
   }
   await status(api, headSha, snapshot.result.state, snapshot.result.reason);
-  if (snapshot.result.state !== 'success' && hasReady(snapshot.pullRequest)) {
+  if (snapshot.result.state !== 'success' && hasReady(snapshot.pullRequest) && !snapshot.pullRequest.draft) {
     // Fail first. Only then remove a stale label after another authoritative read.
+    let fresh;
     try {
-      const fresh = await evaluatePullRequest(api, prNumber, { expectedHeadSha: headSha });
-      if (fresh.result.state !== 'success' && !fresh.result.needsReadyLabel && hasReady(fresh.pullRequest)) {
-        await api.removeReadyLabel(prNumber);
-      }
+      fresh = await evaluatePullRequest(api, prNumber, { expectedHeadSha: headSha });
     } catch (error) {
-      console.warn(`Could not safely clear stale readiness label: ${error.message}`);
+      console.warn(`Could not recheck readiness: ${error.message}`);
+    }
+    if (fresh?.result.state === 'success') {
+      // A new review may have completed between reads. Confirm it once more
+      // before replacing the already-published failure with success.
+      snapshot = await evaluatePullRequest(api, prNumber, { expectedHeadSha: headSha });
+      await status(api, headSha, snapshot.result.state, snapshot.result.reason);
+      if (snapshot.result.state !== 'success') {
+        try {
+          fresh = await evaluatePullRequest(api, prNumber, { expectedHeadSha: headSha });
+        } catch (error) {
+          fresh = null;
+          console.warn(`Could not recheck readiness: ${error.message}`);
+        }
+      }
+    }
+    if (fresh && fresh.result.state !== 'success' && !fresh.result.needsReadyLabel && hasReady(fresh.pullRequest) && !fresh.pullRequest.draft) {
+      try {
+        await api.removeReadyLabel(prNumber);
+      } catch (error) {
+        console.warn(`Could not safely clear stale readiness label: ${error.message}`);
+      }
     }
   }
   try {
@@ -643,6 +679,9 @@ export async function runMergeGroupGate(api, { headSha, baseSha, headRef }) {
     const existing = evaluated.find(item => item.number === entry.pullRequest.number);
     existing.result = snapshot.result;
   }
+  const finalMain = await api.getMainSha();
+  const finalEntries = await api.getQueueEntries(api.defaultBranch || 'main');
+  if (finalMain !== mainSha || queueFingerprint(entries) !== queueFingerprint(finalEntries)) throw new Error('Merge queue changed during evaluation');
   const failed = evaluated.filter(item => item.result.state !== 'success');
   await status(api, headSha, failed.length ? 'failure' : 'success', failed.length ? `Readiness required for ${failed.length} queued PR(s)` : 'All queued PRs are ready');
   return { state: failed.length ? 'failure' : 'success', evaluated };
