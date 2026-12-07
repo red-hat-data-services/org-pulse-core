@@ -7,9 +7,15 @@ tracker:
                 - opendatahub-io
                 - red-hat-data-services
 agents:
+    - name: triage
+      enabled: false
     - name: code
       enabled: false
     - name: fix
+      enabled: true
+      runtime: claude
+      model: opus
+    - name: retro
       enabled: false
     - name: prioritize
       enabled: false
@@ -24,10 +30,6 @@ agents:
         risk-assessment: google-vertex/gemini-3.8-flash
         security: google-vertex/gemini-3.8-flash
         style-conventions: google-vertex/gemini-3.8-flash
-    - name: retro
-      enabled: false
-    - name: triage
-      enabled: false
 inference:
     project: it-gcp-adlc-user-rhai
     wif_provider: projects/950291184545/locations/global/workloadIdentityPools/fullsend-inference/providers/gh-red-hat-data-services-org-pul
