@@ -1,0 +1,16 @@
+# This signal has no credentials and never executes pull-request code. Forks
+# can change their copy, so the follow-up workflow trusts no output from it.
+name: Merge Readiness Review Signal
+
+on:
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions: {}
+
+jobs:
+  signal:
+    name: Signal review change
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Review event observed; trusted evaluation follows.'

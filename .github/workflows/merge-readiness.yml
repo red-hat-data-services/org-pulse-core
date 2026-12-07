@@ -1,0 +1,172 @@
+# Only trusted default-branch policy code runs in this workflow. In
+# particular, it never checks out or executes the pull request's code.
+name: Fullsend Merge Readiness
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, labeled, unlabeled]
+  issue_comment:
+    types: [created, edited, deleted]
+  workflow_run:
+    workflows: [Merge Readiness Review Signal]
+    types: [completed]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  resolve:
+    name: Resolve readiness event
+    if: >-
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request != null) &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.event == 'pull_request_review' &&
+         github.event.workflow_run.path == '.github/workflows/merge-readiness-review-signal.yml' &&
+         github.event.workflow_run.repository.id == github.repository_id))
+    runs-on: ubuntu-latest
+    outputs:
+      pr_number: ${{ steps.resolve.outputs.pr_number }}
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
+    steps:
+      # A failed or altered fork-side signal must not leave an earlier success
+      # status in place. A signal may deny a check, but cannot grant approval.
+      - name: Generate signal status token
+        if: github.event_name == 'workflow_run'
+        id: signal-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-statuses: write
+          permission-pull-requests: read
+          permission-contents: read
+
+      - name: Resolve pull request
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.event_name == 'workflow_run' && steps.signal-token.outputs.token || secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          SIGNAL_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          case "$EVENT_NAME" in
+            merge_group)
+              exit 0
+              ;;
+            pull_request_target)
+              pr_number="$EVENT_PR_NUMBER"
+              head_sha="$EVENT_HEAD_SHA"
+              ;;
+            issue_comment)
+              pr_number="$ISSUE_NUMBER"
+              [[ "$pr_number" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid PR number'; exit 1; }
+              head_sha="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}" --jq '.head.sha')"
+              ;;
+            workflow_run)
+              head_sha="$SIGNAL_HEAD_SHA"
+              [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid review signal SHA'; exit 1; }
+              status_url="repos/${GITHUB_REPOSITORY}/statuses/${head_sha}"
+              target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+              gh api "$status_url" -f state=pending -f context='Fullsend Merge Readiness' \
+                -f description='Re-evaluating review event' -f target_url="$target_url" >/dev/null
+
+              # The run SHA is only a routing hint. Enumerate open PRs rather
+              # than trusting commit-to-PR associations: GitHub may omit a
+              # fork PR from the commit endpoint. The evaluator independently
+              # rechecks the selected PR and detects any duplicate heads.
+              if ! pages="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100")"; then
+                gh api "$status_url" -f state=failure -f context='Fullsend Merge Readiness' \
+                  -f description='Cannot resolve review signal' -f target_url="$target_url" >/dev/null || true
+                echo '::error::Cannot resolve review signal against GitHub.'
+                exit 1
+              fi
+              mapfile -t matches < <(jq -r --arg sha "$head_sha" --arg repo "$GITHUB_REPOSITORY" \
+                --arg branch "$DEFAULT_BRANCH" \
+                '.[][] | select(.state == "open" and .head.sha == $sha and .base.repo.full_name == $repo and .base.ref == $branch) | .number' \
+                <<< "$pages" | sort -u)
+              if [ "${#matches[@]}" -ne 1 ]; then
+                gh api "$status_url" -f state=failure -f context='Fullsend Merge Readiness' \
+                  -f description='Review signal has no unique current PR' -f target_url="$target_url" >/dev/null || true
+                echo '::error::Review signal did not resolve to exactly one current PR.'
+                exit 1
+              fi
+              pr_number="${matches[0]}"
+              ;;
+            *)
+              echo '::error::Unexpected event.'
+              exit 1
+              ;;
+          esac
+
+          [[ "$pr_number" =~ ^[1-9][0-9]*$ ]] || { echo '::error::Invalid PR number.'; exit 1; }
+          [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid PR head SHA.'; exit 1; }
+          echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
+
+  evaluate:
+    name: Evaluate merge readiness
+    needs: resolve
+    runs-on: ubuntu-latest
+    concurrency:
+      group: merge-readiness-${{ github.event_name == 'merge_group' && format('group-{0}', github.event.merge_group.head_sha) || format('pr-{0}', needs.resolve.outputs.pr_number) }}
+      cancel-in-progress: false
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-statuses: write
+          permission-pull-requests: write
+          permission-contents: read
+          permission-members: read
+
+      # Invalidate a previous success before checkout or setup can fail. If
+      # either step fails, the status stays pending rather than looking ready.
+      - name: Mark readiness evaluation pending
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          HEAD_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || needs.resolve.outputs.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid status SHA'; exit 1; }
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}" \
+            -f state=pending -f context='Fullsend Merge Readiness' \
+            -f description='Starting readiness evaluation' \
+            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" >/dev/null
+
+      - name: Check out trusted policy code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Evaluate Fullsend readiness
+        uses: ./.github/actions/merge-readiness
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
+          EXPECTED_HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
+          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
