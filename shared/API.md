@@ -114,9 +114,10 @@ universal slots — each module builds its own on top of this factory. See
 ## Build Configuration
 
 `@org-pulse/core/vite` exports `createViteConfig(options?)`. Its `base` option
-defaults to `/`; pass `base: './'` for a federation build. Core's standalone
-frontend also recognizes `VITE_FEDERATION_BUILD=true` as the equivalent default
-when `options.base` is not supplied.
+defaults to `/`; pass `base: './'` for a federation build. When `options.base`
+is not supplied, `VITE_FEDERATION_BUILD=true` makes the factory use `./` for
+core and consumer builds alike. An explicit `options.base` always takes
+precedence.
 
 ## Cross-Module Data Access
 
