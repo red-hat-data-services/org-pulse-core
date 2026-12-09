@@ -67,6 +67,7 @@ modules/your-module/
 | `requires` | No | Array of module slugs this module depends on (default: `[]`) |
 | `client.entry` | No | Path to frontend entry point |
 | `client.navItems` | No | Sidebar navigation items |
+| `client.federationViews` | No | Declarative content-only views available through Org Pulse federation |
 | `client.settingsComponent` | No | Vue component for the Settings page |
 | `client.sotuWidgets` | No | Array of widget declarations for the SOTU dashboard (see below) |
 | `server.entry` | No | Path to backend entry point |
@@ -103,6 +104,31 @@ In `client`, you can declare `hiddenRoutes` — a map of route IDs to their pare
 
 - **`navItems`** defines what appears in the sidebar. Each has `id`, `label`, `icon`, and optionally `default: true`.
 - **`routes`** (exported from `client/index.js`) is a superset of navItems — it includes sidebar items AND internal views navigated to programmatically (e.g., detail views).
+
+### `federationViews`
+
+Modules can expose stable, content-only selectors for Org Pulse federation
+without exposing their internal route IDs. Each item maps a
+`<group>::<view>` selector to a route exported by `client/index.js`:
+
+```json
+{
+  "client": {
+    "federationViews": [
+      {
+        "id": "people::directory",
+        "label": "People Directory",
+        "viewId": "people"
+      }
+    ]
+  }
+}
+```
+
+Org Pulse sends this as `<module-slug>::<id>` — for example,
+`my-module::people::directory`. The shell validates the selector against the
+manifest, hides its sidebar and chrome, and routes to `viewId`. Only declare
+read-safe views, as federation sessions are read-only.
 
 ## Frontend Entry (`client/index.js`)
 

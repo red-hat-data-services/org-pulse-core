@@ -53,6 +53,13 @@
       { "id": "manager-dashboard", "label": "My Teams", "icon": "LayoutDashboard", "requireRole": "manager", "requireCondition": "in-app-mode" },
       { "id": "manage", "label": "Manage", "icon": "Settings", "requireRole": "team-admin", "requireCondition": "in-app-mode" }
     ],
+    "federationViews": [
+      { "id": "people::teamdirectory", "label": "Team Directory", "viewId": "home" },
+      { "id": "people::peopledirectory", "label": "People Directory", "viewId": "people" },
+      { "id": "dashboard::organization", "label": "Org Dashboard", "viewId": "org-dashboard" },
+      { "id": "dashboard::manager", "label": "My Teams", "viewId": "manager-dashboard" },
+      { "id": "reports::overview", "label": "Reports", "viewId": "reports" }
+    ],
     "settingsComponent": "./client/components/TeamTrackerSettings.vue"
   },
   "server": {

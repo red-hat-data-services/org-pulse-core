@@ -54,20 +54,32 @@ this automatically).
 
 ## Selecting a view
 
-Set the OrgPulse federated dashboard configuration to select one Team Tracker
-view:
+Set the OrgPulse federated dashboard configuration to select a content-only
+Team Tracker dashboard:
 
 ```json
 {
   "target_id": "team-tracker",
-  "view": "team-tracker::org-dashboard"
+  "view": "team-tracker::dashboard::organization"
 }
 ```
 
 OrgPulse sends the configured view as `federation_view` on the initial request.
-The frontend validates the requested `<module-slug>::<view-id>` against the
-registered module manifests and their navigation items. Invalid requests fall
-back to the default view with an in-app notice.
+The frontend removes the Team Tracker sidebar and shell chrome for a valid
+federation view. It validates the requested
+`<module-slug>::<group>::<view>` selector against module manifests. Team
+Tracker provides these selectors:
+
+| View value | Content |
+|------------|---------|
+| `team-tracker::people::teamdirectory` | Team Directory |
+| `team-tracker::people::peopledirectory` | People Directory |
+| `team-tracker::dashboard::organization` | Org Dashboard |
+| `team-tracker::dashboard::manager` | My Teams dashboard (requires manager access) |
+| `team-tracker::reports::overview` | Reports hub |
+
+The legacy `<module-slug>::<view-id>` form remains supported. Invalid requests
+fall back to the default view with an in-app notice.
 
 The backend retains Team Tracker's normal role checks, so a delegated user
 without manager access cannot view manager-only data.

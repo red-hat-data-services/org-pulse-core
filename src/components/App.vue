@@ -2,6 +2,7 @@
   <div id="app" class="min-h-screen bg-gray-50 dark:bg-gray-900">
     <!-- Sidebar -->
     <AppSidebar
+      v-if="!isFederatedEmbed"
       :collapsed="sidebarCollapsed"
       :mobile-open="mobileMenuOpen"
       :active-module="activeModule"
@@ -24,7 +25,7 @@
     <!-- Main content area -->
     <div
       class="min-h-screen transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1)]"
-      :class="sidebarCollapsed ? 'pl-[72px]' : 'pl-[260px]'"
+      :class="isFederatedEmbed ? '' : (sidebarCollapsed ? 'pl-[72px]' : 'pl-[260px]')"
     >
       <!-- Impersonation banner -->
       <div
@@ -47,7 +48,7 @@
       </div>
 
       <!-- Top bar -->
-      <header class="relative sticky top-0 z-10 bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl border-b border-gray-200/60 dark:border-gray-700/60">
+      <header v-if="!isFederatedEmbed" class="relative sticky top-0 z-10 bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl border-b border-gray-200/60 dark:border-gray-700/60">
         <div class="relative flex items-center justify-between px-6 lg:px-8 h-16">
           <div class="flex items-center gap-4">
             <!-- Mobile menu button -->
@@ -189,7 +190,7 @@
     </div>
 
     <RefreshModal
-      v-if="showRefreshModal"
+      v-if="!isFederatedEmbed && showRefreshModal"
       scopeLabel="Refresh data for all teams and members"
       @confirm="handleRefreshAllConfirm"
       @cancel="showRefreshModal = false"
@@ -206,10 +207,12 @@
 
     <BackendConnectivityModal />
 
-    <component v-for="(widget, slug) in floatingWidgets" :key="slug" :is="widget" />
+    <template v-if="!isFederatedEmbed">
+      <component v-for="(widget, slug) in floatingWidgets" :key="slug" :is="widget" />
+    </template>
 
     <CommandPalette
-      v-if="showCommandPalette"
+      v-if="!isFederatedEmbed && showCommandPalette"
       :manifests="builtInManifests"
       :is-admin="authIsAdmin"
       :is-team-admin="authIsTeamAdmin"
@@ -255,6 +258,7 @@ import { refreshMetrics, getLastRefreshed, apiRequest, getApiBase, getSiteConfig
 import { loadModuleManifests, loadModuleClient } from '../module-loader'
 import { loadPlatformAboutTabs, loadModuleViewExtensions } from '../platform-loader'
 import { resolveIcon } from '../utils/icon-map'
+import { resolveFederationView } from '../utils/federation-view'
 
 export default {
   name: 'App',
@@ -541,6 +545,8 @@ export default {
       sidebarCollapsed: false,
       mobileMenuOpen: false,
       showCommandPalette: false,
+      isFederatedEmbed: typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).has('federation_view'),
       usedThisSession: false,
       searchIndexItems: [],
       settingsInitialTab: null,
@@ -599,6 +605,7 @@ export default {
   },
   methods: {
     onKeyDown(e) {
+      if (this.isFederatedEmbed) return
       if ((e.metaKey || e.ctrlKey) && e.key === 'b') {
         e.preventDefault()
         this.sidebarCollapsed = !this.sidebarCollapsed
@@ -963,18 +970,18 @@ export default {
       const url = new URL(window.location.href)
       const view = url.searchParams.get('federation_view')
       if (!view) return
-      const [moduleSlug, viewId, extra] = view.split('::')
-      const manifest = this.allBuiltInManifests.find(m => m.slug === moduleSlug)
-      const isKnownView = manifest?.client?.navItems?.some(item => item.id === viewId)
-      if (!moduleSlug || !viewId || extra !== undefined || !isKnownView) {
+      const resolvedView = resolveFederationView(view, this.allBuiltInManifests)
+      if (!resolvedView) {
         console.warn(`[federation] Ignoring unsupported view "${view}"`)
         url.searchParams.delete('federation_view')
         window.history.replaceState(null, '', url)
+        this.isFederatedEmbed = false
         this.showToast('The requested view is unavailable. Choose a view from the navigation.', 'error')
         return
       }
+      this.isFederatedEmbed = true
       url.searchParams.delete('federation_view')
-      url.hash = `/${moduleSlug}/${viewId}`
+      url.hash = `/${resolvedView.moduleSlug}/${resolvedView.viewId}`
       window.history.replaceState(null, '', url)
     },
 
