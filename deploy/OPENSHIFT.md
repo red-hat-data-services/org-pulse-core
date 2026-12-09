@@ -99,20 +99,23 @@ The standard `--platform linux/amd64` flag causes issues: `npm ci` times out und
 **Frontend** — build the SPA locally, then package into an amd64 nginx image:
 
 ```bash
-# Build the Vue SPA natively
+# Build standard and federation SPAs natively
 npm run build
+VITE_FEDERATION_BUILD=true npm run build -- --outDir dist-federation
 
 # Create a minimal Dockerfile for the pre-built assets
 cat > /tmp/frontend-amd64.Dockerfile <<'EOF'
 FROM registry.access.redhat.com/hi/nginx:latest
 COPY deploy/nginx-default.conf /etc/nginx/conf.d/default.conf
 COPY dist/ /usr/share/nginx/html
+COPY dist-federation/ /usr/share/nginx/federation
 EXPOSE 8080 8081
 EOF
 
 # Build using a temp context (dist/ is in .dockerignore)
 TMPDIR=$(mktemp -d)
 cp -r dist "$TMPDIR/dist"
+cp -r dist-federation "$TMPDIR/dist-federation"
 cp -r deploy "$TMPDIR/deploy"
 podman build --platform linux/amd64 -t quay.io/org-pulse/team-tracker-frontend:latest \
   -f /tmp/frontend-amd64.Dockerfile "$TMPDIR"

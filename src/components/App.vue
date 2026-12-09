@@ -254,7 +254,7 @@ import { useGitlabStats } from '@shared/client/composables/useGitlabStats'
 import { useModules } from '../composables/useModules'
 import { useTheme } from '../composables/useTheme'
 import { useUsageTracker } from '@shared/client/composables/useUsageTracker'
-import { refreshMetrics, getLastRefreshed, apiRequest, getApiBase, getSiteConfig } from '@shared/client/services/api'
+import { refreshMetrics, getLastRefreshed, apiRequest, getApiBase, getFederationBasePath, getSiteConfig } from '@shared/client/services/api'
 import { loadModuleManifests, loadModuleClient } from '../module-loader'
 import { loadPlatformAboutTabs, loadModuleViewExtensions } from '../platform-loader'
 import { resolveIcon } from '../utils/icon-map'
@@ -545,8 +545,8 @@ export default {
       sidebarCollapsed: false,
       mobileMenuOpen: false,
       showCommandPalette: false,
-      isFederatedEmbed: typeof window !== 'undefined' &&
-        new URLSearchParams(window.location.search).has('federation_view'),
+      isFederatedEmbed: getFederationBasePath() !== '' ||
+        (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('federation_view')),
       usedThisSession: false,
       searchIndexItems: [],
       settingsInitialTab: null,
@@ -989,7 +989,7 @@ export default {
 
     handleModuleSync() {
       if (!this.activeModuleSlug) return
-      fetch(`/api/admin/modules/${encodeURIComponent(this.activeModuleSlug)}/sync`, {
+      fetch(`${getApiBase()}/admin/modules/${encodeURIComponent(this.activeModuleSlug)}/sync`, {
         method: 'POST'
       }).then(() => {
         this.showToast('Sync started')

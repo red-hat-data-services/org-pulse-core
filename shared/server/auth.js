@@ -177,7 +177,8 @@ function createAuthMiddleware(readFromStorage, writeToStorage, options = {}) {
     if (req.method === 'OPTIONS') return next()
 
     if (req.federationIdentity) {
-      req.userEmail = String(req.federationIdentity.email || req.federationIdentity.sub).toLowerCase();
+      const { email, sub } = req.federationIdentity;
+      req.userEmail = (typeof email === 'string' && email ? email : sub).toLowerCase();
       req.authMethod = 'federation';
       req.federationScopes = req.federationIdentity.scope;
       req.isAdmin = await isAdmin(req.userEmail);

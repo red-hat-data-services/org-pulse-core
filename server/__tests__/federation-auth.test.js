@@ -119,6 +119,7 @@ describe('OrgPulse federation authentication', () => {
   it('rejects expired, wrong-issuer, and missing-view-scope delegations', async () => {
     for (const invalidClaims of [
       { ...claims, exp: Math.floor(now / 1000) },
+      { ...claims, nbf: Math.floor(now / 1000) + 60 },
       { ...claims, iss: 'other-issuer' },
       { ...claims, scope: ['roster:read'] }
     ]) {

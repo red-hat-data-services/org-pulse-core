@@ -111,12 +111,14 @@ FROM quay.io/org-pulse/org-pulse-core-frontend-builder:v1.x AS build
 # Add your modules
 COPY modules/my-module/ ./modules/my-module/
 
-# Build the Vue SPA (Vite discovers modules at build time)
+# Build standard and federation SPAs (Vite discovers modules at build time)
 RUN npm run build
+RUN VITE_FEDERATION_BUILD=true npm run build -- --outDir dist-federation
 
 # Serve with nginx
 FROM quay.io/org-pulse/org-pulse-core-frontend-runtime:v1.x
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build /app/dist-federation /usr/share/nginx/federation
 ```
 
 ### 3. Build and push

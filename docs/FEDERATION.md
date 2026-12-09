@@ -7,7 +7,10 @@ credentials on every upstream request:
 - `Authorization: Bearer <service token>`
 - `X-OrgPulse-Delegation: <signed JWT>`
 
-The backend accepts federation requests only when both credentials validate.
+The backend accepts federation requests only when both credentials validate,
+regardless of which backend-facing route receives them. The internal federation
+Service limits network exposure but the service bearer and signed delegation
+remain the authentication boundary.
 It validates the JWT signature against `ORGPULSE_FEDERATION_JWKS_URL` and
 requires the configured issuer, audience, unexpired `exp`, and
 `dashboard:view` scope. The audience must be configured; an empty audience
@@ -48,9 +51,11 @@ cluster-internal Service.
 The JWKS URL must be reachable by the Team Tracker backend without a browser
 session. Do not use a user API token as the service credential.
 
-The federation frontend needs relative asset URLs. Build it with
-`VITE_FEDERATION_BUILD=true npm run build` (the core frontend Dockerfile does
-this automatically).
+The federation listener serves a separate frontend build with relative asset
+URLs. Core's frontend Dockerfile builds both the standard (`dist`) and
+federation (`dist-federation`) bundles automatically. Consumer builds using
+the builder/runtime images must copy both output directories as shown in
+`deploy/core.frontend-builder.Dockerfile`.
 
 ## Selecting a view
 

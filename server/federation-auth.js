@@ -21,19 +21,29 @@ function createFederationAuthenticator(options = {}) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? (() => Date.now());
   const cacheTTL = options.cacheTTL ?? 5 * 60 * 1000;
+  const jwksTimeout = options.jwksTimeout ?? 10_000;
   let cachedKeys = null;
   let cacheExpiresAt = 0;
+  let keysRequest = null;
 
-  async function getKeys() {
-    if (cachedKeys && now() < cacheExpiresAt) return cachedKeys;
+  async function getKeys(forceRefresh = false) {
+    if (!forceRefresh && cachedKeys && now() < cacheExpiresAt) return cachedKeys;
+    if (keysRequest) return keysRequest;
     if (!jwksUrl) throw new Error('federation JWKS URL is not configured');
-    const response = await fetchImpl(jwksUrl);
-    if (!response.ok) throw new Error(`federation JWKS returned ${response.status}`);
-    const payload = await response.json();
-    if (!Array.isArray(payload.keys)) throw new Error('federation JWKS is invalid');
-    cachedKeys = payload.keys;
-    cacheExpiresAt = now() + cacheTTL;
-    return cachedKeys;
+    keysRequest = (async function() {
+      const response = await fetchImpl(jwksUrl, { signal: AbortSignal.timeout(jwksTimeout) });
+      if (!response.ok) throw new Error(`federation JWKS returned ${response.status}`);
+      const payload = await response.json();
+      if (!Array.isArray(payload.keys)) throw new Error('federation JWKS is invalid');
+      cachedKeys = payload.keys;
+      cacheExpiresAt = now() + cacheTTL;
+      return cachedKeys;
+    })();
+    try {
+      return await keysRequest;
+    } finally {
+      keysRequest = null;
+    }
   }
 
   async function verifyDelegation(token) {
@@ -48,9 +58,17 @@ function createFederationAuthenticator(options = {}) {
       throw new Error('federation delegation claims are invalid');
     }
     if (!Number.isFinite(claims.exp) || claims.exp * 1000 <= now()) throw new Error('federation delegation expired');
+    if (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf * 1000 > now())) {
+      throw new Error('federation delegation is not yet valid');
+    }
     if (typeof claims.sub !== 'string' || !claims.sub) throw new Error('federation delegation subject is missing');
 
-    const jwk = (await getKeys()).find(key => key.kid === header.kid && key.kty === 'OKP' && key.crv === 'Ed25519');
+    let keys = await getKeys();
+    let jwk = keys.find(key => key.kid === header.kid && key.kty === 'OKP' && key.crv === 'Ed25519');
+    if (!jwk) {
+      keys = await getKeys(true);
+      jwk = keys.find(key => key.kid === header.kid && key.kty === 'OKP' && key.crv === 'Ed25519');
+    }
     if (!jwk) throw new Error('federation signing key is unavailable');
     const signature = Buffer.from(parts[2], 'base64url');
     const key = crypto.createPublicKey({ key: jwk, format: 'jwk' });
