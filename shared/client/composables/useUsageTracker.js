@@ -1,3 +1,5 @@
+import { getApiBase } from '../services/api'
+
 const FLUSH_INTERVAL_MS = 30_000
 const MAX_BATCH_SIZE = 50
 const MAX_BUFFER_SIZE = 500
@@ -53,7 +55,7 @@ async function flush({ keepalive = false } = {}) {
       if (keepalive && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
         try {
           const queued = navigator.sendBeacon(
-            '/api/usage/events',
+            `${getApiBase()}/usage/events`,
             new Blob([body], { type: 'application/json' })
           )
           if (queued) return
@@ -62,14 +64,14 @@ async function flush({ keepalive = false } = {}) {
         }
       }
 
-      const res = await fetch('/api/usage/events', {
+      const res = await fetch(`${getApiBase()}/usage/events`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body,
         keepalive
       })
       if (!res.ok) {
-        if (res.status === 404) {
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
           disable()
           return
         }

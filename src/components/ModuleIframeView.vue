@@ -72,6 +72,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { AlertTriangle, Package } from 'lucide-vue-next'
 import { useTheme } from '../composables/useTheme'
+import { getFederationBasePath } from '@shared/client/services/api'
 
 const props = defineProps({
   slug: { type: String, required: true },
@@ -94,7 +95,7 @@ const isSynced = computed(() => props.syncStatus === 'success')
 
 const iframeSrc = computed(() => {
   const theme = isDark.value ? 'dark' : 'light'
-  return `/modules/${props.slug}/index.html?theme=${theme}`
+  return `${getFederationBasePath()}/modules/${props.slug}/index.html?theme=${theme}`
 })
 
 function syncThemeToIframe() {

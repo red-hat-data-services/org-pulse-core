@@ -69,6 +69,12 @@ Used by: team-tracker
 
 Dynamic secrets: `GITLAB_*_TOKEN` — per-instance GitLab tokens configured via Settings UI.
 
+## Deployment-Level Secrets
+
+| Env Var | Required | Description |
+|---------|----------|-------------|
+| `ORGPULSE_FEDERATION_SERVICE_TOKEN` | No | Backend service bearer credential required with a valid OrgPulse federation delegation. Required only when federation is enabled; see [Federation](../docs/FEDERATION.md). |
+
 ## OpenShift Deployment
 
 All secrets are stored in a single `team-tracker-secrets` Secret object. See `deploy/OPENSHIFT.md` for creation commands.

@@ -1,4 +1,5 @@
 import { ref, triggerRef } from 'vue'
+import { getApiBase } from '@shared/client/services/api'
 
 const TYPING_INTERVAL_MS = 12
 const TOOL_MIN_SPIN_MS = 500
@@ -68,7 +69,7 @@ export function useChat() {
     isStreaming.value = true
 
     try {
-      const response = await fetch('/api/modules/chatbot/chat/stream', {
+      const response = await fetch(`${getApiBase()}/modules/chatbot/chat/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

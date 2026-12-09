@@ -111,12 +111,14 @@ FROM quay.io/org-pulse/org-pulse-core-frontend-builder:v1.x AS build
 # Add your modules
 COPY modules/my-module/ ./modules/my-module/
 
-# Build the Vue SPA (Vite discovers modules at build time)
+# Build standard and federation SPAs (Vite discovers modules at build time)
 RUN npm run build
+RUN VITE_FEDERATION_BUILD=true npm run build -- --outDir dist-federation
 
 # Serve with nginx
 FROM quay.io/org-pulse/org-pulse-core-frontend-runtime:v1.x
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build /app/dist-federation /usr/share/nginx/federation
 ```
 
 ### 3. Build and push
@@ -188,6 +190,13 @@ All configuration is via ConfigMap (`team-tracker-config`):
 | `JIRA_HOST` | `https://redhat.atlassian.net` | Jira Cloud instance URL |
 | `ADMIN_EMAILS` | *(empty)* | Comma-separated admin emails. When empty, first authenticated user is auto-added. |
 | `CRON_ADMIN_EMAIL` | *(empty)* | Admin email for CronJob API calls |
+| `ORGPULSE_FEDERATION_JWKS_URL` | *(empty)* | OrgPulse JWKS URL used to validate federation delegations |
+| `ORGPULSE_FEDERATION_AUDIENCE` | *(empty)* | Required expected non-empty `aud` claim for OrgPulse federation delegations |
+| `ORGPULSE_FEDERATION_ISSUER` | `orgpulse` | Expected `iss` claim for OrgPulse federation delegations |
+
+The backend secret `ORGPULSE_FEDERATION_SERVICE_TOKEN` must also be configured
+when federation is enabled. See [Federation](FEDERATION.md) for the complete
+federation deployment and access model.
 
 ## Module Development
 

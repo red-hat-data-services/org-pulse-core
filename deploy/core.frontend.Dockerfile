@@ -23,12 +23,14 @@ COPY shared/client/ ./shared/client/
 # Copy all core modules
 COPY modules/ ./modules/
 
-RUN npm run build
+RUN npm run build && \
+    VITE_FEDERATION_BUILD=true npm run build -- --outDir dist-federation
 
 # Stage 2: Serve with Red Hat Hardened nginx (distroless)
 FROM registry.access.redhat.com/hi/nginx:latest
 
 COPY deploy/nginx-default.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build /app/dist-federation /usr/share/nginx/federation
 
-EXPOSE 8080
+EXPOSE 8080 8081

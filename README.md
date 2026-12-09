@@ -109,7 +109,7 @@ make test-module MODULE=people-teams  # Run integration tests
 
 - **Frontend**: Vue 3, Vite 8, Tailwind CSS 3, Chart.js 4, Command Palette (`/` key)
 - **Backend**: Express (single server for local dev and production)
-- **Auth**: OpenShift OAuth proxy (production), no auth (local dev)
+- **Auth**: OpenShift OAuth proxy (production), OrgPulse federation (service bearer plus signed delegation), no auth (local dev)
 - **Database**: MongoDB (Mongoose), optional in-memory fallback for local dev
 - **Storage**: Local filesystem (`./data/`), PVC in OpenShift (migrating to MongoDB)
 - **Hosting**: OpenShift with ArgoCD

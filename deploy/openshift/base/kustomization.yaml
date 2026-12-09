@@ -7,6 +7,7 @@ resources:
 - backend-pvc.yaml
 - frontend-deployment.yaml
 - frontend-service.yaml
+- federation-service.yaml
 - frontend-route.yaml
 - api-route.yaml
 - serviceaccount.yaml
@@ -22,6 +23,9 @@ configMapGenerator:
   - JIRA_HOST=https://redhat.atlassian.net
   - ADMIN_EMAILS=
   - CRON_ADMIN_EMAIL=
+  - ORGPULSE_FEDERATION_JWKS_URL=
+  - ORGPULSE_FEDERATION_AUDIENCE=
+  - ORGPULSE_FEDERATION_ISSUER=orgpulse
   - CHATBOT_SERVICE_URL=http://chatbot:8002
   - DB_NAME=org-pulse
   name: team-tracker-config

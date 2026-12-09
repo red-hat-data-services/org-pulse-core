@@ -176,6 +176,17 @@ function createAuthMiddleware(readFromStorage, writeToStorage, options = {}) {
   async function authMiddleware(req, res, next) {
     if (req.method === 'OPTIONS') return next()
 
+    if (req.federationIdentity) {
+      const { email, sub } = req.federationIdentity;
+      req.userEmail = (typeof email === 'string' && email ? email : sub).toLowerCase();
+      req.authMethod = 'federation';
+      req.federationScopes = req.federationIdentity.scope;
+      req.isAdmin = await isAdmin(req.userEmail);
+      await resolveUserUid(req);
+      req.auditActor = req.userEmail;
+      return next();
+    }
+
     // Check for Bearer token FIRST — the tt_ prefix distinguishes our tokens
     // from other Bearer schemes, which fall through to the proxy/local-dev path
     const authHeader = req.headers['authorization'];
@@ -267,20 +278,23 @@ function createAuthMiddleware(readFromStorage, writeToStorage, options = {}) {
 
   function requireScope(scope) {
     return function(req, res, next) {
-      // Only enforce scopes for token auth
-      if (req.authMethod !== 'token') return next();
+      // Only token and federation auth carry constrained scopes.
+      if (req.authMethod !== 'token' && req.authMethod !== 'federation') return next();
 
-      const scopes = req.tokenScopes;
+      const scopes = req.authMethod === 'federation' ? req.federationScopes : req.tokenScopes;
 
-      // null/undefined or ['*'] means full access (legacy / wildcard)
-      if (!scopes || (scopes.length === 1 && scopes[0] === '*')) return next();
+      // Legacy and wildcard access applies only to API tokens. Federation
+      // delegations must always carry an explicit scope list.
+      if (req.authMethod === 'token' && (!scopes || (scopes.length === 1 && scopes[0] === '*'))) return next();
 
-      // tokens:manage is always implicitly granted
-      if (scope === 'tokens:manage') return next();
+      // tokens:manage is always implicitly granted to API tokens.
+      if (req.authMethod === 'token' && scope === 'tokens:manage') return next();
 
-      if (!scopes.includes(scope)) {
+      const canViewDashboardData = req.authMethod === 'federation' && Array.isArray(scopes) &&
+        scopes.includes('dashboard:view') && scope.endsWith(':read');
+      if (!Array.isArray(scopes) || (!scopes.includes(scope) && !canViewDashboardData)) {
         return res.status(403).json({
-          error: 'Token scope insufficient',
+          error: req.authMethod === 'federation' ? 'Federation scope insufficient' : 'Token scope insufficient',
           requiredScope: scope
         });
       }
@@ -296,6 +310,7 @@ let _emptySecretWarned = false;
 function proxySecretGuard(req, res, next, options = {}) {
   const { tokenValidator } = options;
   const expectedSecret = process.env.PROXY_AUTH_SECRET;
+  if (req.federationIdentity) return next();
   if (!expectedSecret) {
     if (process.env.PROXY_AUTH_SECRET === '' && !_emptySecretWarned) {
       _emptySecretWarned = true;

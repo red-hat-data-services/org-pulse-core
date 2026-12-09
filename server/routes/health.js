@@ -167,7 +167,7 @@ function registerPostAuthRoutes(app, context) {
    */
   app.get('/api/whoami', function(req, res) {
     let displayName = req.userEmail;
-    if (req.authMethod !== 'token') {
+    if (req.authMethod !== 'token' && req.authMethod !== 'federation') {
       const preferred = req.headers['x-forwarded-preferred-username'];
       const user = req.headers['x-forwarded-user'];
       const email = req.headers['x-forwarded-email'];
