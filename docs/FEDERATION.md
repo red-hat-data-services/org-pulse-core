@@ -60,26 +60,25 @@ Team Tracker dashboard:
 ```json
 {
   "target_id": "team-tracker",
-  "view": "team-tracker::dashboard::organization"
+  "view": "team-tracker::org-dashboard"
 }
 ```
 
 OrgPulse sends the configured view as `federation_view` on the initial request.
 The frontend removes the Team Tracker sidebar and shell chrome for a valid
-federation view. It validates the requested
-`<module-slug>::<group>::<view>` selector against module manifests. Team
-Tracker provides these selectors:
+federation view. A View value is always:
 
-| View value | Content |
-|------------|---------|
-| `team-tracker::people::teamdirectory` | Team Directory |
-| `team-tracker::people::peopledirectory` | People Directory |
-| `team-tracker::dashboard::organization` | Org Dashboard |
-| `team-tracker::dashboard::manager` | My Teams dashboard (requires manager access) |
-| `team-tracker::reports::overview` | Reports hub |
+```text
+<module-slug>::<sidebar-view-id>
+```
 
-The legacy `<module-slug>::<view-id>` form remains supported. Invalid requests
-fall back to the default view with an in-app notice.
+Every registered built-in sidebar item is selectable, including modules added
+by a Team Tracker deployment. For example, a Releases module that declares a
+`schedule` sidebar item uses `releases::schedule`. The available module slugs
+and sidebar view IDs are returned by
+`GET /api/built-in-modules/manifests` in each deployment. The shell Home item
+uses `core::home`. Invalid requests fall back to the default view with an
+in-app notice.
 
 The backend retains Team Tracker's normal role checks, so a delegated user
 without manager access cannot view manager-only data.

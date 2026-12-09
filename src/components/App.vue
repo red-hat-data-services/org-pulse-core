@@ -981,7 +981,9 @@ export default {
       }
       this.isFederatedEmbed = true
       url.searchParams.delete('federation_view')
-      url.hash = `/${resolvedView.moduleSlug}/${resolvedView.viewId}`
+      url.hash = resolvedView.moduleSlug === 'core'
+        ? '/'
+        : `/${resolvedView.moduleSlug}/${resolvedView.viewId}`
       window.history.replaceState(null, '', url)
     },
 
