@@ -16,6 +16,9 @@ const REGISTRY_KEY = 'team-data/registry.json';
 const SYNC_LOG_KEY = 'team-data/sync-log.json';
 const TEAMS_KEY = 'team-data/teams.json';
 const FIELD_DEFS_KEY = 'team-data/field-definitions.json';
+const REPORTING_TREE_TIMEOUT_MS = 105000;
+const REPORTING_TREE_MAX_NODES = 3000;
+let reportingTreeInProgress = false;
 
 async function loadRegistry(storage) {
   return await storage.readFromStorage(REGISTRY_KEY) || { meta: null, people: {} };
@@ -23,6 +26,17 @@ async function loadRegistry(storage) {
 
 async function loadSyncLog(storage) {
   return await storage.readFromStorage(SYNC_LOG_KEY) || null;
+}
+
+function bindOrAbort(ipa, conn, signal) {
+  return new Promise(function(resolve, reject) {
+    function onAbort() { reject(new Error('LDAP connection aborted')); }
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    ipa.bindClient(conn.client, conn.config.bindDn, conn.config.bindPassword).then(resolve, reject).finally(function() {
+      signal.removeEventListener('abort', onAbort);
+    });
+  });
 }
 
 function registerIpaRegistryRoutes(router, context) {
@@ -58,6 +72,125 @@ function registerIpaRegistryRoutes(router, context) {
   }
 
   // ─── IPA Config ───
+
+  /**
+   * @openapi
+   * /api/modules/team-tracker/ldap/reporting-tree:
+   *   get:
+   *     tags: ['OR: People']
+   *     summary: Read a reporting tree directly from LDAP
+   *     description: >-
+   *       Reads a live LDAP reporting tree, including the requested root,
+   *       independently of the Org Pulse registry and pillar configuration.
+   *       The result is not an atomic snapshot or an eligibility assertion.
+   *       Requires roster:read. A failed or incomplete traversal returns no people.
+   *     parameters:
+   *       - in: query
+   *         name: rootUid
+   *         required: true
+   *         schema:
+   *           type: string
+   *           maxLength: 128
+   *           pattern: '^[A-Za-z0-9._-]+$'
+   *         description: LDAP UID of the reporting root
+   *     responses:
+   *       200:
+   *         description: Complete traversal returned within the request limits
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               required: [rootUid, startedAt, completedAt, total, people]
+   *               properties:
+   *                 rootUid: { type: string }
+   *                 startedAt: { type: string, format: date-time }
+   *                 completedAt: { type: string, format: date-time }
+   *                 total: { type: integer }
+   *                 people:
+   *                   type: array
+   *                   items:
+   *                     type: object
+   *                     required: [uid, name, title, managerUid, hasMemberOf]
+   *                     properties:
+   *                       uid: { type: string }
+   *                       name: { type: string }
+   *                       title: { type: string }
+   *                       managerUid: { type: string, nullable: true }
+   *                       hasMemberOf: { type: boolean }
+   *       400:
+   *         description: Invalid root UID
+   *       404:
+   *         description: Root UID was not found
+   *       503:
+   *         description: LDAP unavailable, traversal failed, or another traversal is running
+   *       504:
+   *         description: Traversal timed out
+   */
+  router.get('/ldap/reporting-tree', requireScope('roster:read'), async function(req, res) {
+    res.set('Cache-Control', 'no-store');
+    var rootUid = req.query.rootUid;
+    if (typeof rootUid !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(rootUid)) {
+      return res.status(400).json({ error: 'A valid rootUid is required' });
+    }
+    if (DEMO_MODE || !context.secrets?.IPA_BIND_DN || !context.secrets?.IPA_BIND_PASSWORD) {
+      return res.status(503).json({ error: 'LDAP not available', code: 'LDAP_UNAVAILABLE' });
+    }
+    if (reportingTreeInProgress) {
+      return res.status(503).json({ error: 'A reporting tree request is already running', code: 'LDAP_BUSY' });
+    }
+
+    reportingTreeInProgress = true;
+    var startedAt = new Date().toISOString();
+    var controller = new AbortController();
+    var conn;
+    var timedOut = false;
+    var disconnected = false;
+    function cancelConnection() {
+      controller.abort();
+      if (conn && conn.client) conn.client.destroy();
+    }
+    var timeout = setTimeout(function() {
+      timedOut = true;
+      cancelConnection();
+      if (!res.headersSent && !res.destroyed) {
+        res.status(504).json({ error: 'LDAP reporting tree request timed out', code: 'LDAP_TIMEOUT' });
+      }
+    }, REPORTING_TREE_TIMEOUT_MS);
+    function onClose() {
+      if (!res.writableFinished) {
+        disconnected = true;
+        cancelConnection();
+      }
+    }
+    res.on('close', onClose);
+
+    try {
+      var ipa = ipaClient.createIpaClient({
+        bindDn: context.secrets.IPA_BIND_DN,
+        bindPassword: context.secrets.IPA_BIND_PASSWORD
+      });
+      conn = ipa.createConnection();
+      await bindOrAbort(ipa, conn, controller.signal);
+      if (controller.signal.aborted) return;
+      var people = await ipaClient.readReportingTree(conn.client, conn.config.baseDn, rootUid, {
+        signal: controller.signal,
+        maxNodes: REPORTING_TREE_MAX_NODES
+      });
+      if (controller.signal.aborted || disconnected) return;
+      res.json({ rootUid: rootUid, startedAt: startedAt, completedAt: new Date().toISOString(), total: people.length, people: people });
+    } catch (err) {
+      if (timedOut || disconnected || res.headersSent || res.destroyed) return;
+      if (err.code === 'LDAP_ROOT_NOT_FOUND') {
+        return res.status(404).json({ error: 'LDAP reporting root not found', code: 'LDAP_ROOT_NOT_FOUND' });
+      }
+      return res.status(503).json({ error: 'LDAP reporting tree request failed', code: 'LDAP_TRAVERSAL_FAILED' });
+    } finally {
+      clearTimeout(timeout);
+      res.removeListener('close', onClose);
+      reportingTreeInProgress = false;
+      if (conn && conn.client && !controller.signal.aborted) conn.client.unbind(function() {});
+    }
+  });
 
   /**
    * @openapi

@@ -377,6 +377,135 @@ async function traverseOrg(client, baseDn, rootUid, excludedTitles, extraAttrs) 
   return { leader: leader, people: people };
 }
 
+// Unlike autocomplete searches, a reporting-tree search must never return a
+// partial result as though it were complete. The caller owns the connection and
+// closes it if the signal is aborted or any LDAP search fails.
+function strictTreeSearch(client, baseDn, filter, signal, maxNodes) {
+  return new Promise(function(resolve, reject) {
+    var settled = false;
+    function finish(err, value) {
+      if (settled) return;
+      settled = true;
+      if (signal) signal.removeEventListener('abort', onAbort);
+      if (err) reject(err);
+      else resolve(value);
+    }
+    function onAbort() {
+      var err = new Error('LDAP reporting tree request aborted');
+      err.code = 'LDAP_ABORTED';
+      finish(err);
+    }
+    if (signal && signal.aborted) return onAbort();
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      client.search(baseDn, {
+        filter: filter,
+        scope: 'sub',
+        attributes: ['uid', 'cn', 'title', 'manager', 'memberOf']
+      }, function(err, res) {
+        if (err) return finish(err);
+        var entries = [];
+        res.on('searchEntry', function(entry) {
+          if (settled) return;
+          try {
+            var dn = entry.objectName && entry.objectName.toString();
+            if (!dn) throw new Error('LDAP entry has no distinguished name');
+            var attrs = {};
+            for (var i = 0; i < entry.attributes.length; i++) {
+              var attr = entry.attributes[i];
+              attrs[attr.type.toLowerCase()] = attr.values;
+            }
+            entries.push({ dn: dn, attrs: attrs });
+            if (entries.length > maxNodes) throw new Error('LDAP reporting tree exceeds size limit');
+          } catch (error) { finish(error); }
+        });
+        res.on('searchReference', function() {
+          finish(new Error('LDAP reporting tree search returned a referral'));
+        });
+        res.on('error', function(error) { finish(error); });
+        res.on('end', function(result) {
+          if (!result || result.status !== 0) return finish(new Error('LDAP reporting tree search did not complete successfully'));
+          finish(null, entries);
+        });
+      });
+    } catch (error) { finish(error); }
+  });
+}
+
+function singleTreeAttribute(attrs, name, required) {
+  var values = attrs[name];
+  if (!values || values.length === 0) {
+    if (required) throw new Error('LDAP reporting tree entry is missing ' + name);
+    return null;
+  }
+  if (values.length !== 1 || typeof values[0] !== 'string' || !values[0].trim()) {
+    throw new Error('LDAP reporting tree entry has invalid ' + name);
+  }
+  return values[0];
+}
+
+function treeDnEqual(left, right) {
+  // The directory's DN matching is case insensitive. Parsing before comparing
+  // also handles equivalent escaped representations of the same DN.
+  return ldap.parseDN(left.toLowerCase()).equals(ldap.parseDN(right.toLowerCase()));
+}
+
+/**
+ * Read the reporting tree directly from LDAP, independent of configured pillars.
+ * Includes the root and every reachable account; does not classify eligibility.
+ * Fails instead of returning partial results for incomplete LDAP searches.
+ */
+async function readReportingTree(client, baseDn, rootUid, options) {
+  options = options || {};
+  var maxNodes = options.maxNodes == null ? 3000 : options.maxNodes;
+  if (!Number.isInteger(maxNodes) || maxNodes < 1 || maxNodes > 3000) {
+    throw new Error('LDAP reporting tree maxNodes must be between 1 and 3000');
+  }
+  if (typeof rootUid !== 'string' || !rootUid.trim()) throw new Error('LDAP reporting tree requires a root UID');
+  var rootEntries = await strictTreeSearch(client, baseDn, '(uid=' + escapeLdapFilter(rootUid) + ')', options.signal, maxNodes);
+  if (rootEntries.length === 0) {
+    var missing = new Error('LDAP reporting tree root not found');
+    missing.code = 'LDAP_ROOT_NOT_FOUND';
+    throw missing;
+  }
+  if (rootEntries.length !== 1) throw new Error('LDAP reporting tree root is ambiguous');
+
+  var people = [];
+  var seen = new Set();
+  var queue = [{ entry: rootEntries[0], parent: null }];
+  for (var i = 0; i < queue.length; i++) {
+    var item = queue[i];
+    var uid = singleTreeAttribute(item.entry.attrs, 'uid', true);
+    var key = uid.toLowerCase();
+    if (seen.has(key)) throw new Error('LDAP reporting tree contains a cycle or duplicate UID');
+    if (i === 0 && key !== rootUid.toLowerCase()) throw new Error('LDAP reporting tree root UID does not match');
+    seen.add(key);
+    var managerDn = singleTreeAttribute(item.entry.attrs, 'manager', !!item.parent);
+    var managerUid = null;
+    if (item.parent) {
+      if (!treeDnEqual(managerDn, item.parent.dn)) throw new Error('LDAP reporting tree has an inconsistent manager');
+      managerUid = item.parent.uid;
+    } else if (managerDn) {
+      var managerRdn = ldap.parseDN(managerDn).rdnAt(0);
+      var uidKey = managerRdn && Array.from(managerRdn.keys()).find(function(key) { return key.toLowerCase() === 'uid'; });
+      managerUid = uidKey ? managerRdn.getValue(uidKey) : null;
+    }
+    people.push({
+      uid: uid,
+      name: singleTreeAttribute(item.entry.attrs, 'cn', false) || '',
+      title: singleTreeAttribute(item.entry.attrs, 'title', false) || '',
+      managerUid: managerUid,
+      hasMemberOf: !!(item.entry.attrs.memberof && item.entry.attrs.memberof.length)
+    });
+    var children = await strictTreeSearch(client, baseDn, '(manager=' + escapeLdapFilter(item.entry.dn) + ')', options.signal, maxNodes);
+    if (queue.length + children.length > maxNodes) throw new Error('LDAP reporting tree exceeds size limit');
+    for (var j = 0; j < children.length; j++) {
+      queue.push({ entry: children[j], parent: { dn: item.entry.dn, uid: uid } });
+    }
+  }
+  return people;
+}
+
 /**
  * Look up a single person by UID.
  */
@@ -434,12 +563,13 @@ async function searchPeople(client, baseDn, query, limit, extraAttrs) {
  * @returns {{ createConnection: Function, bindClient: Function, traverseOrg: Function, lookupPerson: Function, searchPeople: Function, testConnection: Function, getIpaStatus: Function, getConfig: Function }}
  */
 function createIpaClient(config) {
+  var defaultConfig = getConfig();
   var resolvedConfig = {
-    host: (config && config.host) || DEFAULT_HOST,
-    baseDn: (config && config.baseDn) || DEFAULT_BASE_DN,
+    host: (config && config.host) || defaultConfig.host,
+    baseDn: (config && config.baseDn) || defaultConfig.baseDn,
     bindDn: (config && config.bindDn) || '',
     bindPassword: (config && config.bindPassword) || '',
-    caCertPath: (config && config.caCertPath) || ''
+    caCertPath: (config && config.caCertPath) || defaultConfig.caCertPath
   };
 
   function instanceCreateConnection() {
@@ -493,6 +623,7 @@ function createIpaClient(config) {
     createConnection: instanceCreateConnection,
     bindClient: bindClient,
     traverseOrg: traverseOrg,
+    readReportingTree: readReportingTree,
     lookupPerson: lookupPerson,
     searchPeople: searchPeople,
     discoverAttributes: discoverAttributes,
@@ -514,6 +645,7 @@ module.exports = {
   createClient,
   bindClient,
   traverseOrg,
+  readReportingTree,
   lookupPerson,
   searchPeople,
   discoverAttributes,
