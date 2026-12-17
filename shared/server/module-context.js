@@ -58,7 +58,7 @@
  * @property {Function} registerScopes - Register module scopes (configs[])
  * @property {Function} isRefreshRunning - Check if a global refresh-all is in progress
  * @property {object} secrets - Frozen object of resolved secret values for this module
- * @property {Function} resolveSecret - Dynamic secret lookup: resolveSecret(envVarName) => string|undefined. Warning: v1 does not enforce module isolation — any module can resolve any env var. Logs a warning for undeclared access.
+ * @property {Function} resolveSecret - Dynamic secret lookup: resolveSecret(envVarName) => string|undefined. Warning: v1 does not enforce module isolation — modules can resolve undeclared environment secrets except for reserved keys. Logs a warning for undeclared access.
  * @property {Function} registerSecretValidator - Register an async validator for a secret key
  * @property {Function} RefreshSkip - Constructor: new RefreshSkip(reason) — return from a refresh handler to signal a skip without consuming cadence
  * @property {object|null} db - Scoped database factory: db.model(name, schema) returns a Mongoose model on a namespaced collection. Null when MongoDB is not configured.
@@ -89,7 +89,6 @@ function buildModuleContext(coreServices, slug, registries = {}) {
   const scopeRegistry = coreServices.scopeRegistry || null
   const secretRegistry = coreServices.secretRegistry || null
   const dbConnection = coreServices.dbConnection || null
-  const githubAppToken = require('./github-app-token')
   const { RefreshSkip } = require('./refresh-registry')
 
   const ctx = {
@@ -145,27 +144,7 @@ function buildModuleContext(coreServices, slug, registries = {}) {
       ? function () { return refresh.isRunning() }
       : function () { return false },
 
-    secrets: (function () {
-      if (!secretRegistry) return Object.freeze({})
-      var moduleSecrets = secretRegistry.getModuleSecrets(slug)
-      var appConfigured = process.env.GITHUB_APP_ID && process.env.GITHUB_APP_INSTALLATION_ID
-      if (appConfigured &&
-          Object.prototype.hasOwnProperty.call(moduleSecrets, 'GITHUB_TOKEN')) {
-        var staticToken = moduleSecrets.GITHUB_TOKEN
-        var withGetter = {}
-        var keys = Object.keys(moduleSecrets)
-        for (var i = 0; i < keys.length; i++) {
-          if (keys[i] !== 'GITHUB_TOKEN') withGetter[keys[i]] = moduleSecrets[keys[i]]
-        }
-        Object.defineProperty(withGetter, 'GITHUB_TOKEN', {
-          get: function () { return githubAppToken.getTokenSync() || staticToken },
-          enumerable: true,
-          configurable: false
-        })
-        return Object.freeze(withGetter)
-      }
-      return moduleSecrets
-    })(),
+    secrets: secretRegistry ? secretRegistry.getModuleSecrets(slug) : Object.freeze({}),
 
     /**
      * Dynamic secret lookup. Reads process.env at call time.

@@ -12,8 +12,7 @@
  *   GITHUB_APP_PRIVATE_KEY     — Inline PEM string (local dev fallback)
  *   GITHUB_APP_INSTALLATION_ID — Installation ID for the target org
  *
- * If none are set, the module is a no-op and getTokenSync() returns null,
- * allowing fallback to a classic GITHUB_TOKEN PAT.
+ * getTokenSync() returns null while no unexpired installation token is available.
  *
  * @module shared/server/github-app-token
  */
@@ -28,7 +27,6 @@ const JWT_EXPIRY_SECONDS = 10 * 60; // 10 minutes
 let _token = null;
 let _expiresAt = 0;
 let _refreshTimer = null;
-let _appMode = false;
 let _config = null;
 
 /**
@@ -73,25 +71,24 @@ async function requestInstallationToken(jwt, installationId) {
   });
 
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`GitHub API ${res.status}: ${body}`);
+    throw new Error(`GitHub API ${res.status}`);
   }
 
   const data = await res.json();
-  return {
-    token: data.token,
-    expiresAt: new Date(data.expires_at).getTime()
-  };
+  const expiresAt = Date.parse(data.expires_at);
+  if (typeof data.token !== 'string' || !/^\S+$/.test(data.token) || !(expiresAt > Date.now())) {
+    throw new Error('Invalid installation token response');
+  }
+  return { token: data.token, expiresAt };
 }
 
 /**
  * Generate (or refresh) the installation token.
  */
-async function generateToken() {
-  if (!_config) return null;
-
-  const jwt = buildJwt(_config.appId, _config.privateKey);
-  const result = await requestInstallationToken(jwt, _config.installationId);
+async function generateToken(config) {
+  const jwt = buildJwt(config.appId, config.privateKey);
+  const result = await requestInstallationToken(jwt, config.installationId);
+  if (config !== _config) return null;
 
   _token = result.token;
   _expiresAt = result.expiresAt;
@@ -107,8 +104,8 @@ function readPrivateKey() {
   if (keyFile) {
     try {
       return fs.readFileSync(keyFile, 'utf8');
-    } catch (err) {
-      console.error(`[github-app-token] Failed to read key file ${keyFile}: ${err.message}`);
+    } catch {
+      console.error('[github-app-token] Failed to read private key file');
       return null;
     }
   }
@@ -123,12 +120,12 @@ function readPrivateKey() {
  * Initialize the GitHub App token system.
  *
  * If App env vars are configured, generates the first token and starts a
- * background refresh timer. If init fails but GITHUB_TOKEN is set, falls
- * back silently (isAppMode() returns false).
+ * background refresh timer.
  *
  * Safe to call even if env vars are missing — no-op in that case.
  */
 async function init() {
+  shutdown();
   const appId = process.env.GITHUB_APP_ID;
   const installationId = process.env.GITHUB_APP_INSTALLATION_ID;
 
@@ -140,31 +137,27 @@ async function init() {
     return;
   }
 
-  _config = { appId, installationId, privateKey };
+  const config = { appId, installationId, privateKey };
+  _config = config;
 
   try {
-    await generateToken();
-    _appMode = true;
+    if (!await generateToken(config)) return;
     console.log(`[github-app-token] Installation token generated (expires ${new Date(_expiresAt).toISOString()})`);
 
     _refreshTimer = setInterval(async function () {
       try {
-        await generateToken();
+        if (!await generateToken(config)) return;
         console.log(`[github-app-token] Token refreshed (expires ${new Date(_expiresAt).toISOString()})`);
-      } catch (err) {
-        console.error(`[github-app-token] Token refresh failed: ${err.message}`);
+      } catch {
+        console.error('[github-app-token] Token refresh failed');
         // Stale token continues until it expires — next refresh cycle will retry
       }
     }, REFRESH_INTERVAL_MS);
     _refreshTimer.unref();
-  } catch (err) {
-    console.error(`[github-app-token] Initial token generation failed: ${err.message}`);
+  } catch {
+    if (config !== _config) return;
+    console.error('[github-app-token] Initial token generation failed');
     _config = null;
-
-    if (process.env.GITHUB_TOKEN) {
-      console.warn('[github-app-token] Falling back to GITHUB_TOKEN PAT');
-    }
-    // _appMode stays false — module-context.js will use static PAT from secrets
   }
 }
 
@@ -173,14 +166,35 @@ async function init() {
  * Returns null if App auth is not active.
  */
 function getTokenSync() {
-  return _token;
+  return _expiresAt > Date.now() ? _token : null;
 }
 
 /**
- * Whether the App token system is active (init succeeded).
+ * Whether a usable installation token is available.
  */
 function isAppMode() {
-  return _appMode;
+  return !!getTokenSync();
+}
+
+async function validate() {
+  const token = getTokenSync();
+  if (!token) return { valid: false, message: 'GitHub App installation token unavailable' };
+  try {
+    const res = await fetch(`${GITHUB_API}/installation/repositories?per_page=1`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }
+    });
+    if (!res.ok) {
+      // A check started before rotation may finish after a new token arrives.
+      if (res.status === 401 && _token === token) {
+        _token = null;
+        _expiresAt = 0;
+      }
+      return { valid: false, message: `GitHub App auth failed (${res.status})` };
+    }
+    return { valid: true, message: 'GitHub App installation token active' };
+  } catch {
+    return { valid: false, message: 'GitHub App validation request failed' };
+  }
 }
 
 /**
@@ -193,8 +207,7 @@ function shutdown() {
   }
   _token = null;
   _expiresAt = 0;
-  _appMode = false;
   _config = null;
 }
 
-module.exports = { init, getTokenSync, isAppMode, shutdown };
+module.exports = { init, getTokenSync, isAppMode, validate, shutdown };

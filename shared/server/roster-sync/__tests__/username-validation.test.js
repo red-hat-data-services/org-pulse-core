@@ -30,7 +30,7 @@ describe('validateGithubCandidates', () => {
         json: async () => ({ login: 'chambridge', type: 'User' })
       })
 
-    var result = await validateGithubCandidates(['project-koku', 'chambridge'])
+    var result = await validateGithubCandidates(['project-koku', 'chambridge'], { githubToken: 'test-token' })
     expect(result).toBe('chambridge')
     expect(mockFetch).toHaveBeenCalledTimes(2)
   })
@@ -41,7 +41,7 @@ describe('validateGithubCandidates', () => {
       json: async () => ({ login: 'some-org', type: 'Organization' })
     })
 
-    var result = await validateGithubCandidates(['org-a', 'org-b'])
+    var result = await validateGithubCandidates(['org-a', 'org-b'], { githubToken: 'test-token' })
     expect(result).toBeNull()
   })
 
@@ -51,7 +51,7 @@ describe('validateGithubCandidates', () => {
       json: async () => ({ login: 'jdoe', type: 'User' })
     })
 
-    var result = await validateGithubCandidates(['jdoe', 'some-org'])
+    var result = await validateGithubCandidates(['jdoe', 'some-org'], { githubToken: 'test-token' })
     expect(result).toBe('jdoe')
     expect(mockFetch).toHaveBeenCalledTimes(1)
   })
@@ -59,14 +59,14 @@ describe('validateGithubCandidates', () => {
   it('handles API errors gracefully', async () => {
     mockFetch.mockRejectedValue(new Error('network error'))
 
-    var result = await validateGithubCandidates(['jdoe'])
+    var result = await validateGithubCandidates(['jdoe'], { githubToken: 'test-token' })
     expect(result).toBeNull()
   })
 
   it('handles non-ok responses', async () => {
     mockFetch.mockResolvedValue({ ok: false, status: 404 })
 
-    var result = await validateGithubCandidates(['nonexistent'])
+    var result = await validateGithubCandidates(['nonexistent'], { githubToken: 'test-token' })
     expect(result).toBeNull()
   })
 
@@ -115,6 +115,19 @@ describe('validateGitlabCandidates', () => {
 })
 
 describe('validateAmbiguousUsernames', () => {
+  it('continues GitLab validation when GitHub authentication is unavailable', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => [{ username: 'gitlab-user' }] })
+    const person = {
+      githubUsername: 'original',
+      _usernameValidation: { github: ['candidate'], gitlab: ['gitlab-user'] }
+    }
+    const stats = await validateAmbiguousUsernames([person], { gitlabToken: 'gitlab' })
+    expect(person.githubUsername).toBe('original')
+    expect(stats.githubCleared).toBe(0)
+    expect(stats.gitlabValidated).toBe(1)
+    expect(mockFetch.mock.calls.map(([url]) => url)).toEqual(['https://gitlab.com/api/v4/users?username=gitlab-user'])
+  })
+
   it('validates GitHub candidates and updates person', async () => {
     mockFetch
       .mockResolvedValueOnce({
@@ -129,7 +142,7 @@ describe('validateAmbiguousUsernames', () => {
       _usernameValidation: { github: ['project-koku'] }
     }]
 
-    var stats = await validateAmbiguousUsernames(people)
+    var stats = await validateAmbiguousUsernames(people, { githubToken: 'test-token' })
 
     expect(people[0].githubUsername).toBeNull()
     expect(people[0]._usernameValidation).toBeUndefined()
@@ -141,7 +154,7 @@ describe('validateAmbiguousUsernames', () => {
       { uid: 'jdoe', name: 'John Doe', githubUsername: 'jdoe' }
     ]
 
-    var stats = await validateAmbiguousUsernames(people)
+    var stats = await validateAmbiguousUsernames(people, { githubToken: 'test-token' })
 
     expect(people[0].githubUsername).toBe('jdoe')
     expect(stats.githubValidated).toBe(0)
@@ -167,7 +180,7 @@ describe('validateAmbiguousUsernames', () => {
       _usernameValidation: { github: ['project-koku', 'chambridge'] }
     }]
 
-    var stats = await validateAmbiguousUsernames(people)
+    var stats = await validateAmbiguousUsernames(people, { githubToken: 'test-token' })
 
     expect(people[0].githubUsername).toBe('chambridge')
     expect(stats.githubValidated).toBe(1)

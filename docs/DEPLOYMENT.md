@@ -59,15 +59,16 @@ images:
 ### 2. Create secrets
 
 ```bash
+# For GitHub support, include --from-file=GITHUB_APP_PRIVATE_KEY=/path/to/app.pem
 oc create secret generic team-tracker-secrets \
   -n your-namespace \
   --from-literal=JIRA_EMAIL=you@redhat.com \
   --from-literal=JIRA_TOKEN=your-jira-api-token
 
-# Optional: GitHub/GitLab contribution stats
+# Optional: GitLab contribution stats
 oc patch secret team-tracker-secrets -n your-namespace \
   --type merge \
-  -p '{"stringData":{"GITHUB_TOKEN":"your-token","GITLAB_TOKEN":"your-token"}}'
+  -p '{"stringData":{"GITLAB_TOKEN":"your-token"}}'
 
 # Optional: roster sync (LDAP + Google Sheets)
 oc create secret generic ipa-credentials -n your-namespace \
@@ -158,7 +159,7 @@ See [deploy/SECRETS.md](../deploy/SECRETS.md) for the full secret catalog.
 
 | Secret | Keys | Description |
 |--------|------|-------------|
-| `team-tracker-secrets` | `GITHUB_TOKEN` | GitHub contribution stats |
+| `team-tracker-secrets` | `GITHUB_APP_PRIVATE_KEY` | GitHub contribution stats (also set `GITHUB_APP_ID` and `GITHUB_APP_INSTALLATION_ID` in `team-tracker-config`) |
 | `team-tracker-secrets` | `GITLAB_TOKEN` | GitLab contribution stats |
 | `ipa-credentials` | `IPA_BIND_DN`, `IPA_BIND_PASSWORD` | LDAP roster sync |
 | `google-sa-key` | `google-sa-key.json` | Google Sheets roster enrichment |

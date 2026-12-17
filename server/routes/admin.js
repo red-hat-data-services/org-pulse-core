@@ -390,7 +390,7 @@ function registerAdminRoutes(app, context) {
    *     summary: Get secrets configuration status across all modules
    *     responses:
    *       200:
-   *         description: Secrets status (never includes actual values)
+   *         description: Secret configuration and current GitHub App installation token availability (booleans only for credential status)
    *       403:
    *         $ref: '#/components/responses/Forbidden'
    */
@@ -404,7 +404,7 @@ function registerAdminRoutes(app, context) {
    *   post:
    *     tags: [Admin]
    *     summary: Run registered secret validators
-   *     description: Runs all validators, or a subset if keys are specified in the request body.
+   *     description: Runs all validators, or a subset if keys are specified in the request body. GITHUB_APP_ID tests the current installation token against GitHub.
    *     requestBody:
    *       required: false
    *       content:
@@ -455,10 +455,12 @@ function registerAdminRoutes(app, context) {
    *                 type: object
    *                 additionalProperties:
    *                   type: string
-   *                 description: Map of secret keys to new values
+   *                 description: Map of supported editable secret keys to new values. Configure GitHub App credentials in the backend deployment.
    *     responses:
    *       200:
    *         description: Secrets updated successfully
+   *       400:
+   *         description: Invalid payload or unsupported static GitHub credential
    *       403:
    *         $ref: '#/components/responses/Forbidden'
    */
@@ -472,6 +474,10 @@ function registerAdminRoutes(app, context) {
 
       if (Object.keys(secrets).length === 0) {
         return res.status(400).json({ error: 'Invalid request: secrets object must not be empty' });
+      }
+
+      if (Object.hasOwn(secrets, 'GITHUB_TOKEN')) {
+        return res.status(400).json({ error: 'Configure GitHub authentication through the GitHub App' });
       }
 
       const fs = require('fs');
@@ -494,7 +500,6 @@ function registerAdminRoutes(app, context) {
       const ALLOWED_ENV_VARS = [
         'JIRA_EMAIL',
         'JIRA_TOKEN',
-        'GITHUB_TOKEN',
         'GITLAB_TOKEN',
         'GITLAB_BASE_URL',
         'GOOGLE_SERVICE_ACCOUNT_KEY_FILE',

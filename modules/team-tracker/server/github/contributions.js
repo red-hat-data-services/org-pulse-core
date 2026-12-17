@@ -5,7 +5,7 @@
  * deriving both total counts and monthly history from one query.
  * Supports TTL-based skip for recently-fetched users.
  *
- * Requires a GITHUB_TOKEN for authentication, passed via options.token.
+ * Requires a GitHub App installation token for authentication, passed via options.token.
  * Batches users into groups to minimize API calls.
  */
 
@@ -52,7 +52,7 @@ async function graphqlRequest(query, token) {
 async function fetchGithubData(usernames, options = {}) {
   const token = options.token;
   if (!token) {
-    throw new Error('GITHUB_TOKEN is not configured');
+    throw new Error('GitHub App installation token unavailable');
   }
   const existingData = options.existingData || {};
   const ttlMs = options.ttlMs != null ? options.ttlMs : DEFAULT_TTL_MS;

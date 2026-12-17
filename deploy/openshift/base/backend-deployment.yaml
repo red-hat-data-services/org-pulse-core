@@ -42,13 +42,6 @@ spec:
                   name: team-tracker-secrets
                   key: JIRA_TOKEN
                   optional: true
-            - name: GITHUB_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: team-tracker-secrets
-                  key: GITHUB_TOKEN
-                  optional: true
-            # GitHub App auth (preferred over GITHUB_TOKEN PAT)
             - name: GITHUB_APP_PRIVATE_KEY
               valueFrom:
                 secretKeyRef:

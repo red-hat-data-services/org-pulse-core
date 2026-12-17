@@ -13,11 +13,11 @@ const PLATFORM_GROUPS = [
     ]
   },
   {
-    id: 'github',
-    label: 'GitHub',
-    description: 'GitHub access',
+    id: 'gitlab',
+    label: 'GitLab',
+    description: 'GitLab access',
     secrets: [
-      { key: 'GITHUB_TOKEN', description: 'GitHub PAT', required: false }
+      { key: 'GITLAB_TOKEN', description: 'GitLab PAT', required: false }
     ]
   }
 ]
@@ -36,7 +36,7 @@ describe('SecretRegistry', () => {
   describe('constructor', () => {
     it('accepts platform secret groups', () => {
       const registry = new SecretRegistry(PLATFORM_GROUPS)
-      expect(registry.getPlatformGroupIds()).toEqual(['jira', 'github'])
+      expect(registry.getPlatformGroupIds()).toEqual(['jira', 'gitlab'])
     })
   })
 
@@ -91,10 +91,10 @@ describe('SecretRegistry', () => {
     it('logs structured status on resolve', () => {
       process.env.JIRA_EMAIL = 'test@test.com'
       process.env.JIRA_TOKEN = 'token123'
-      delete process.env.GITHUB_TOKEN
+      delete process.env.GITLAB_TOKEN
 
       const registry = new SecretRegistry(PLATFORM_GROUPS)
-      registry.registerModuleSecrets('team-tracker', { platform: ['jira', 'github'] })
+      registry.registerModuleSecrets('team-tracker', { platform: ['jira', 'gitlab'] })
 
       const logs = []
       const spy = vi.spyOn(console, 'log').mockImplementation((...args) => {
@@ -107,8 +107,8 @@ describe('SecretRegistry', () => {
       expect(platformJiraLog).toContain('JIRA_EMAIL=configured')
       expect(platformJiraLog).toContain('JIRA_TOKEN=configured')
 
-      const platformGithubLog = logs.find(l => l.includes('platform:github'))
-      expect(platformGithubLog).toContain('GITHUB_TOKEN=not-configured(optional)')
+      const platformGitlabLog = logs.find(l => l.includes('platform:gitlab'))
+      expect(platformGitlabLog).toContain('GITLAB_TOKEN=not-configured(optional)')
 
       const summaryLog = logs.find(l => l.includes('summary'))
       expect(summaryLog).toContain('required=2/2')
@@ -161,7 +161,7 @@ describe('SecretRegistry', () => {
     it('returns only secrets declared by the module', () => {
       process.env.JIRA_EMAIL = 'test@test.com'
       process.env.JIRA_TOKEN = 'token123'
-      process.env.GITHUB_TOKEN = 'gh-token'
+      process.env.GITLAB_TOKEN = 'gh-token'
       process.env.PRODUCT_PAGES_TOKEN = 'pp-token'
 
       const registry = new SecretRegistry(PLATFORM_GROUPS)
@@ -172,7 +172,7 @@ describe('SecretRegistry', () => {
         ]
       })
       registry.registerModuleSecrets('team-tracker', {
-        platform: ['jira', 'github']
+        platform: ['jira', 'gitlab']
       })
 
       const spy = vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -183,11 +183,11 @@ describe('SecretRegistry', () => {
       expect(releasesSecrets.JIRA_EMAIL).toBe('test@test.com')
       expect(releasesSecrets.JIRA_TOKEN).toBe('token123')
       expect(releasesSecrets.PRODUCT_PAGES_TOKEN).toBe('pp-token')
-      expect(releasesSecrets.GITHUB_TOKEN).toBeUndefined()
+      expect(releasesSecrets.GITLAB_TOKEN).toBeUndefined()
 
       const ttSecrets = registry.getModuleSecrets('team-tracker')
       expect(ttSecrets.JIRA_EMAIL).toBe('test@test.com')
-      expect(ttSecrets.GITHUB_TOKEN).toBe('gh-token')
+      expect(ttSecrets.GITLAB_TOKEN).toBe('gh-token')
       expect(ttSecrets.PRODUCT_PAGES_TOKEN).toBeUndefined()
     })
 
@@ -250,11 +250,11 @@ describe('SecretRegistry', () => {
         module: [{ key: 'PP_TOKEN', description: 'PP', required: false }]
       })
 
-      process.env.GITHUB_TOKEN = 'gh-token'
+      process.env.GITLAB_TOKEN = 'gh-token'
       const spy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      registry.resolveSecret('GITHUB_TOKEN', 'releases')
+      registry.resolveSecret('GITLAB_TOKEN', 'releases')
       expect(spy).toHaveBeenCalledWith(expect.stringContaining('undeclared secret'))
-      expect(spy).toHaveBeenCalledWith(expect.stringContaining('GITHUB_TOKEN'))
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('GITLAB_TOKEN'))
       spy.mockRestore()
     })
 
@@ -309,14 +309,14 @@ describe('SecretRegistry', () => {
         valid: true,
         message: 'Connection OK'
       }))
-      registry.registerValidator('GITHUB_TOKEN', async () => ({
+      registry.registerValidator('GITLAB_TOKEN', async () => ({
         valid: false,
         message: 'Invalid token'
       }))
 
       const results = await registry.validateAll()
       expect(results.JIRA_TOKEN).toEqual({ valid: true, message: 'Connection OK' })
-      expect(results.GITHUB_TOKEN).toEqual({ valid: false, message: 'Invalid token' })
+      expect(results.GITLAB_TOKEN).toEqual({ valid: false, message: 'Invalid token' })
     })
 
     it('handles validator errors gracefully', async () => {
@@ -363,14 +363,14 @@ describe('SecretRegistry', () => {
         valid: true,
         message: 'Jira OK'
       }))
-      registry.registerValidator('GITHUB_TOKEN', async () => ({
+      registry.registerValidator('GITLAB_TOKEN', async () => ({
         valid: false,
-        message: 'GitHub failed'
+        message: 'GitLab failed'
       }))
 
       const results = await registry.validateKeys(['JIRA_TOKEN'])
       expect(results.JIRA_TOKEN).toEqual({ valid: true, message: 'Jira OK' })
-      expect(results.GITHUB_TOKEN).toBeUndefined()
+      expect(results.GITLAB_TOKEN).toBeUndefined()
     })
 
     it('returns empty object when no keys match', async () => {
@@ -440,7 +440,7 @@ describe('SecretRegistry', () => {
 
       const registry = new SecretRegistry(PLATFORM_GROUPS)
       registry.registerModuleSecrets('team-tracker', {
-        platform: ['jira', 'github'],
+        platform: ['jira', 'gitlab'],
         module: [
           { key: 'SPECIAL_TOKEN', description: 'Special', required: false }
         ]

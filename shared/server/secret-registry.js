@@ -8,6 +8,15 @@
  * @module shared/server/secret-registry
  */
 
+const githubAppToken = require('./github-app-token')
+
+// This module-facing name is reserved for the live GitHub installation token.
+const githubTokenKey = 'GITHUB_TOKEN'
+
+function environmentSecrets(declarations) {
+  return declarations.filter(secret => secret.key !== githubTokenKey)
+}
+
 class SecretRegistry {
   /**
    * @param {Array<{id: string, label: string, description: string, secrets: Array}>} platformSecretGroups
@@ -15,7 +24,7 @@ class SecretRegistry {
   constructor(platformSecretGroups) {
     this._platformGroups = new Map()
     for (const group of platformSecretGroups) {
-      this._platformGroups.set(group.id, group)
+      this._platformGroups.set(group.id, { ...group, secrets: environmentSecrets(group.secrets) })
     }
 
     // Per-module declarations: slug -> { platform: string[], module: object[], dynamic: object }
@@ -45,7 +54,9 @@ class SecretRegistry {
 
     const declaration = {
       platform: Array.isArray(secretsDeclaration.platform) ? secretsDeclaration.platform : [],
-      module: Array.isArray(secretsDeclaration.module) ? secretsDeclaration.module : [],
+      module: Array.isArray(secretsDeclaration.module)
+        ? environmentSecrets(secretsDeclaration.module)
+        : [],
       dynamic: secretsDeclaration.dynamic || null
     }
 
@@ -187,6 +198,13 @@ class SecretRegistry {
       }
     }
 
+    if (decl.platform.includes('github')) {
+      Object.defineProperty(secrets, githubTokenKey, {
+        enumerable: true,
+        get: githubAppToken.getTokenSync
+      })
+    }
+
     return Object.freeze(secrets)
   }
 
@@ -196,7 +214,7 @@ class SecretRegistry {
    * (e.g., per-instance GitLab tokens like GITLAB_INTERNAL_TOKEN).
    *
    * **Known limitation (v1):** resolveSecret() does not enforce module isolation.
-   * Any module can resolve any env var, bypassing the scoping that getModuleSecrets()
+   * For ordinary environment secrets a module can bypass the scoping that getModuleSecrets()
    * provides. Pattern-based validation against the module's `dynamic.pattern` declaration
    * is a Phase 2 enhancement opportunity.
    *
@@ -205,6 +223,8 @@ class SecretRegistry {
    * @returns {string|undefined}
    */
   resolveSecret(envVarName, _callerSlug) {
+    // Dynamic lookups can target other services (e.g. a configured GitLab host).
+    if (typeof envVarName !== 'string' || envVarName === githubTokenKey) return undefined
     const value = process.env[envVarName] || undefined
 
     // Track access for diagnostics
@@ -324,6 +344,8 @@ class SecretRegistry {
         })
       }
     }
+
+    if (platform.github) platform.github.authenticationAvailable = githubAppToken.isAppMode()
 
     const modules = {}
     for (const [slug, decl] of this._moduleDeclarations) {

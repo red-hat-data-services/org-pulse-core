@@ -1,6 +1,6 @@
 # Secrets Reference
 
-All secrets used by Org Pulse, organized by platform group and module. No structural deployment changes are needed — existing OpenShift Secret objects and `.env` files continue to work.
+All secrets used by Org Pulse, organized by platform group and module.
 
 ## Platform Secret Groups
 
@@ -19,20 +19,16 @@ Used by: team-tracker
 
 Used by: team-tracker
 
-**Preferred: GitHub App authentication** — generates short-lived installation
-tokens that auto-expire after 1 hour. Higher rate limits (12,500 GraphQL +
-15,000 REST vs 5,000 each for a PAT).
+GitHub features require an installed GitHub App in every environment, including local development. The backend exchanges the App's signed JWT for a short-lived installation token and refreshes it automatically.
 
-| Env Var | Required | Description |
-|---------|----------|-------------|
-| `GITHUB_APP_ID` | No | GitHub App ID (via ConfigMap) |
-| `GITHUB_APP_PRIVATE_KEY` | No | RSA private key PEM content (via `team-tracker-secrets`) |
-| `GITHUB_APP_INSTALLATION_ID` | No | Installation ID for the target org (via ConfigMap) |
-| `GITHUB_TOKEN` | No | Classic PAT with `read:user` scope (local dev fallback when App vars are not set) |
+| Setting | Source |
+|---------|--------|
+| `GITHUB_APP_ID` | App ID in the backend ConfigMap or local environment |
+| `GITHUB_APP_INSTALLATION_ID` | Target organization's installation ID in the same ConfigMap or environment |
+| `GITHUB_APP_PRIVATE_KEY` | RSA private key PEM in `team-tracker-secrets` |
+| `GITHUB_APP_PRIVATE_KEY_FILE` | Alternative path to a readable PEM file. When set, this takes precedence over inline PEM. |
 
-If all three `GITHUB_APP_*` vars are set, the backend generates installation
-tokens automatically and `GITHUB_TOKEN` is ignored. If App auth fails at
-startup, falls back to `GITHUB_TOKEN` if set.
+Restart the backend after changing these settings. While an installation token is unavailable, GitHub authentication is unavailable. The GitHub credential test in Settings verifies access to the installation's repositories.
 
 ### GitLab (`gitlab`)
 
@@ -80,21 +76,12 @@ Dynamic secrets: `GITLAB_*_TOKEN` — per-instance GitLab tokens configured via 
 All secrets are stored in a single `team-tracker-secrets` Secret object. See `deploy/OPENSHIFT.md` for creation commands.
 
 ```bash
-# Create the secret
+# Include --from-file=GITHUB_APP_PRIVATE_KEY=/path/to/app.pem for GitHub features.
+# Set the two App IDs in team-tracker-config.
 oc create secret generic team-tracker-secrets \
   -n team-tracker \
   --from-literal=JIRA_EMAIL=you@redhat.com \
   --from-literal=JIRA_TOKEN=your-jira-api-token
-
-# Patch to add optional secrets
-oc patch secret team-tracker-secrets -n team-tracker \
-  --type merge \
-  -p '{"stringData":{"GITHUB_TOKEN":"your-token"}}'
-
-# GitHub App auth (preferred for production) — add PEM key to the same secret
-oc patch secret team-tracker-secrets -n team-tracker \
-  --type merge \
-  -p "{\"stringData\":{\"GITHUB_APP_PRIVATE_KEY\":\"$(cat /path/to/key.pem)\"}}"
 ```
 
 The backend deployment (`deploy/openshift/base/backend-deployment.yaml`) maps each secret key to an env var via `secretKeyRef` with `optional: true` for non-required secrets.

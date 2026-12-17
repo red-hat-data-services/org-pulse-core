@@ -29,6 +29,8 @@
           v-for="(group, groupId) in status.platform"
           :key="groupId"
           :title="group.label"
+          :editable="groupId !== 'github'"
+          :description="groupId === 'github' ? (group.authenticationAvailable ? 'Installation token available' : 'Installation token unavailable. Check the backend GitHub App settings.') : ''"
           :secrets="group.secrets"
           :has-validator="hasValidatorForGroup(groupId)"
           :testing="testingGroup === groupId"

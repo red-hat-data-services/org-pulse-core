@@ -872,6 +872,8 @@ When multiple secrets serve the same purpose (e.g., OAuth credentials vs. person
 
 ### Accessing Secrets in Server Code
 
+Modules that declare `github` in `secrets.platform` can read the current GitHub App installation token from `context.secrets.GITHUB_TOKEN`. The getter returns `null` while authentication is unavailable. Read it when starting GitHub work so later initialization and token rotations are visible. The name is reserved and unavailable through dynamic environment lookup.
+
 Module server code accesses secrets via the context object, never via `process.env`:
 
 ```javascript
@@ -924,7 +926,7 @@ The `org-pulse/no-module-process-env` ESLint rule prevents `process.env` access 
 
 ### Admin Diagnostics
 
-- `GET /api/admin/secrets/status` — returns configured/missing status for all secrets (never actual values)
+- `GET /api/admin/secrets/status` — returns configured/missing status for all secrets and current installation token availability in `platform.github.authenticationAvailable` (never actual values)
 - `POST /api/admin/secrets/validate` — runs registered validators
 - Must-gather bundle includes `bundle.secrets` with full status
 
