@@ -1,7 +1,10 @@
 <template>
   <div class="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
     <div class="flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800">
-      <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ title }}</h4>
+      <div>
+        <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ title }}</h4>
+        <p v-if="description && !validationResult" class="text-xs text-gray-500 dark:text-gray-400">{{ description }}</p>
+      </div>
       <div class="flex items-center gap-2">
         <template v-if="validationResult">
           <span v-if="validationResult.valid" class="text-green-600 dark:text-green-400 text-xs flex items-center gap-1">
@@ -14,6 +17,7 @@
           </span>
         </template>
         <button
+          v-if="editable"
           @click="showEditModal = true"
           class="text-xs px-3 py-1 rounded bg-primary-600 text-white hover:bg-primary-700 transition-colors"
         >
@@ -142,6 +146,8 @@ import { apiRequest } from '@shared/client/services/api'
 import SecretStatusBadge from './SecretStatusBadge.vue'
 
 const props = defineProps({
+  editable: { type: Boolean, default: true },
+  description: { type: String, default: '' },
   title: { type: String, required: true },
   secrets: { type: Array, default: () => [] },
   platformGroups: { type: Array, default: null },

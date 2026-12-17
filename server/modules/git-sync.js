@@ -64,7 +64,11 @@ async function syncModule(storage, mod) {
     const isExisting = fs.existsSync(gitDir);
 
     // Build environment with GIT_ASKPASS for token auth
-    const env = { ...process.env };
+    // Credential helpers launched by git must not inherit the retired PAT.
+    const env = {};
+    for (const key of Object.keys(process.env)) {
+      if (key !== 'GITHUB_TOKEN') env[key] = process.env[key];
+    }
     let helperPath = null;
 
     if (mod.gitToken) {

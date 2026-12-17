@@ -49,7 +49,9 @@ JIRA_TOKEN=your-jira-api-token        # From https://id.atlassian.com/manage-pro
 ADMIN_EMAILS=you@redhat.com
 
 # Optional — GitHub contribution stats
-GITHUB_TOKEN=your-github-classic-pat   # Classic PAT with read:user scope
+GITHUB_APP_ID=your-app-id
+GITHUB_APP_INSTALLATION_ID=your-installation-id
+GITHUB_APP_PRIVATE_KEY_FILE=./secrets/github-app-private-key.pem
 ```
 
 ### 3. MongoDB (optional)

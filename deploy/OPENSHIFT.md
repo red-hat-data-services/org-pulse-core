@@ -20,19 +20,14 @@ oc new-project team-tracker
 Three secrets are needed (created manually, not stored in git):
 
 ```bash
+# For GitHub features, include --from-file=GITHUB_APP_PRIVATE_KEY=/path/to/app.pem
+# in the secret creation command and set GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID
+# in the team-tracker-config ConfigMap through your overlay.
 # Required: Jira credentials
 oc create secret generic team-tracker-secrets \
   -n team-tracker \
   --from-literal=JIRA_EMAIL=you@redhat.com \
   --from-literal=JIRA_TOKEN=your-jira-api-token
-
-# Optional: GitHub token (for contribution stats)
-# Use a classic PAT with read:user scope — fine-grained tokens don't work with GraphQL
-# Important: use tr -d '\n' to strip trailing newlines from token files
-oc patch secret team-tracker-secrets \
-  -n team-tracker \
-  --type merge \
-  -p "{\"stringData\":{\"GITHUB_TOKEN\":\"$(tr -d '\n' < ~/.your-github-token)\"}}"
 
 # Optional: GitLab token (for contribution stats)
 # Use a PAT with read_api scope
@@ -258,15 +253,11 @@ The authenticated user's email doesn't match any entry in `data/allowlist.json` 
 
 The roster hasn't been synced yet. Go to Settings and configure roster sync, then click "Sync Now". This is normal on a fresh deployment.
 
-### GitHub API: `bearer ... is not a legal HTTP header value`
+### GitHub App authentication unavailable
 
-The `GITHUB_TOKEN` secret contains a trailing newline. Recreate it with the newline stripped:
-```bash
-oc patch secret team-tracker-secrets -n team-tracker \
-  --type merge \
-  -p "{\"stringData\":{\"GITHUB_TOKEN\":\"$(tr -d '\n' < ~/.your-github-token)\"}}"
-oc rollout restart deployment/backend -n team-tracker
-```
+Check the App ID and installation ID in the backend ConfigMap and the App PEM in
+the backend Secret. Restart the backend after correcting its configuration, then
+run the GitHub credential test in Settings and refresh a person's contributions.
 
 ## Architecture
 

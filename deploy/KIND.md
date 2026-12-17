@@ -49,17 +49,14 @@ The backend needs Jira credentials at minimum. Create the secret in the `team-tr
 # Create namespace first
 kubectl apply -f deploy/openshift/overlays/local/namespace.yaml
 
+# For GitHub features, include --from-file=GITHUB_APP_PRIVATE_KEY=/path/to/app.pem
+# in the secret creation command and set GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID
+# in the team-tracker-config ConfigMap through your overlay.
 # Required: Jira credentials
 kubectl create secret generic team-tracker-secrets \
   -n team-tracker \
   --from-literal=JIRA_EMAIL=you@redhat.com \
   --from-literal=JIRA_TOKEN=your-jira-api-token
-
-# Optional: GitHub token (for contribution stats)
-kubectl patch secret team-tracker-secrets \
-  -n team-tracker \
-  --type merge \
-  -p '{"stringData":{"GITHUB_TOKEN":"your-github-classic-pat"}}'
 
 # Optional: Google service account key (for roster sync)
 kubectl create secret generic google-sa-key \

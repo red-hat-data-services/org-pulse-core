@@ -27,14 +27,13 @@ function delay(ms) {
  * @returns {string|null} The first candidate that is a User, or null
  */
 async function validateGithubCandidates(candidates, options) {
-  var token = (options && options.githubToken) || null;
+  var token = options && options.githubToken;
+  if (!token) return null;
   var headers = {
     'Accept': 'application/vnd.github+json',
-    'User-Agent': 'team-tracker'
+    'User-Agent': 'team-tracker',
+    'Authorization': 'token ' + token
   };
-  if (token) {
-    headers['Authorization'] = 'token ' + token;
-  }
 
   for (var i = 0; i < candidates.length; i++) {
     try {
@@ -110,7 +109,7 @@ async function validateAmbiguousUsernames(people, tokens) {
     var person = needsValidation[i];
     var validation = person._usernameValidation;
 
-    if (validation.github) {
+    if (validation.github && tokens?.githubToken) {
       var ghUser = await validateGithubCandidates(validation.github, tokens);
       if (ghUser) {
         person.githubUsername = ghUser;

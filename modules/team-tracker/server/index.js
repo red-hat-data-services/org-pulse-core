@@ -4790,6 +4790,7 @@ module.exports = async function registerRoutes(router, context) {
    *   post:
    *     tags: ['TT: Admin']
    *     summary: Trigger manual roster sync
+   *     description: GitHub username checks use the current GitHub App installation token when available.
    *     responses:
    *       200:
    *         description: Sync started or already running
@@ -4808,7 +4809,7 @@ module.exports = async function registerRoutes(router, context) {
         return res.status(400).json({ error: 'Roster sync is not configured' });
       }
 
-      consolidatedSync.runConsolidatedSync(storage, { ...context.secrets, resolveSecret: context.resolveSecret }).then(function(result) {
+      consolidatedSync.runConsolidatedSync(storage, context.secrets).then(function(result) {
         console.log('[consolidated-sync] On-demand sync result:', result.status);
       }).catch(function(err) {
         console.error('[consolidated-sync] On-demand sync error:', err);
@@ -5322,7 +5323,7 @@ module.exports = async function registerRoutes(router, context) {
       description: 'Syncs the team roster from IPA LDAP and Google Sheets, enriching with GitHub/GitLab usernames.',
       handler: async function() {
         if (DEMO_MODE) return;
-        await consolidatedSync.runConsolidatedSync(storage, { ...context.secrets, resolveSecret: context.resolveSecret });
+        await consolidatedSync.runConsolidatedSync(storage, context.secrets);
       },
       status: async function() {
         return { inProgress: consolidatedSync.isSyncInProgress() };
@@ -5676,6 +5677,7 @@ module.exports = async function registerRoutes(router, context) {
    *   post:
    *     tags: ['TT: Admin']
    *     summary: Trigger unified roster + metadata sync
+   *     description: GitHub username checks use the current GitHub App installation token when available.
    *     responses:
    *       200:
    *         description: Sync started
@@ -5705,7 +5707,7 @@ module.exports = async function registerRoutes(router, context) {
     (async function() {
       try {
         // Phase 1: Consolidated sync (LDAP + Sheets + lifecycle)
-        const syncResult = await consolidatedSync.runConsolidatedSync(storage, { ...context.secrets, resolveSecret: context.resolveSecret });
+        const syncResult = await consolidatedSync.runConsolidatedSync(storage, context.secrets);
         if (syncResult.status === 'skipped' || syncResult.status === 'error') {
           console.warn('[unified-sync] Consolidated sync did not succeed:', syncResult.status, syncResult.message || '');
           return;

@@ -259,7 +259,7 @@ function registerIpaRegistryRoutes(router, context) {
    * /api/modules/team-tracker/ipa/sync:
    *   post:
    *     tags: ['OR: Sync']
-   *     summary: Trigger manual IPA/LDAP roster sync
+   *     summary: Trigger manual IPA/LDAP roster sync with the configured integrations
    *     responses:
    *       200:
    *         description: Sync result
@@ -268,7 +268,7 @@ function registerIpaRegistryRoutes(router, context) {
     if (DEMO_MODE) {
       return res.json({ status: 'skipped', message: 'Sync disabled in demo mode' });
     }
-    runConsolidatedSync(storage).then(function(result) {
+    runConsolidatedSync(storage, context.secrets).then(function(result) {
       res.json(result);
     }).catch(function(err) {
       res.status(500).json({ status: 'error', message: err.message });
@@ -946,7 +946,7 @@ function registerIpaRegistryRoutes(router, context) {
     var intervalMs = (config.autoSync.intervalHours || 24) * 60 * 60 * 1000;
     autoSyncTimer = setInterval(function() {
       console.log('[team-tracker/ipa] Running scheduled auto-sync...');
-      runConsolidatedSync(storage).catch(function(err) { console.error('[team-tracker/ipa] Auto-sync error:', err); });
+      runConsolidatedSync(storage, context.secrets).catch(function(err) { console.error('[team-tracker/ipa] Auto-sync error:', err); });
     }, intervalMs);
     if (autoSyncTimer.unref) autoSyncTimer.unref();
   }

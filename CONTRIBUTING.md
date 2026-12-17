@@ -35,7 +35,9 @@ JIRA_TOKEN=your-jira-api-token
 ADMIN_EMAILS=you@redhat.com
 
 # Optional
-GITHUB_TOKEN=your-github-classic-pat
+GITHUB_APP_ID=your-app-id
+GITHUB_APP_INSTALLATION_ID=your-installation-id
+GITHUB_APP_PRIVATE_KEY_FILE=./secrets/github-app-private-key.pem
 GOOGLE_SERVICE_ACCOUNT_KEY_FILE=./secrets/google-sa-key.json
 ```
 
