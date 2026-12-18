@@ -1,0 +1,8 @@
+name: Evaluate Fullsend merge readiness
+description: Evaluate the trusted repository merge-readiness policy and publish a commit status.
+runs:
+  using: composite
+  steps:
+    - name: Evaluate readiness
+      shell: bash
+      run: node scripts/merge-readiness-gate.mjs
